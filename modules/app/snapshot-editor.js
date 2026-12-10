@@ -804,6 +804,17 @@ export function createSnapshotEditor() {
             setTool(lastNonPlateTool || 'shape');
           };
 
+          // 通知其他模組（例如 ?collect=1 的樣本收集模式）有新的車牌裁切；
+          // 必須在觸發 OCR 之前發出，收集模式才能把後續的辨識結果對應到這張裁切。
+          window.dispatchEvent?.(new CustomEvent('vh:plate-cropped', {
+            detail: {
+              canvas: c,
+              crop: { x: finalCropCoords.x1, y: finalCropCoords.y1, w: cropW, h: cropH },
+              videoSize: [videoEl.videoWidth, videoEl.videoHeight],
+              time: videoEl.currentTime
+            }
+          }));
+
           // 若使用者已勾選「自動辨識車牌」，裁切完成後立即觸發 PlateOCR 辨識並回填車牌欄位。
           const autoOcrEl = document.getElementById('ve-auto-ocr');
           if (autoOcrEl && autoOcrEl.checked && services.ocr?.recognize) {

@@ -1,4 +1,5 @@
 import { initializeConfig } from './constants.js';
+import { initializeDatasetCollector, isCollectModeRequested } from './dataset-collector.js';
 import { initializeDisclaimer } from './disclaimer.js';
 import { initializeFfmpegService } from './ffmpeg-service.js';
 import { initializeLogger } from './logger.js';
@@ -21,6 +22,8 @@ export async function bootstrap() {
   initializeOcrIntegration();
   initializeViolationEditor(helper.dom.violationEditorRoot);
   initializeTimeline();
+  // 開發者工具：只有網址帶 ?collect=1 才啟用車牌樣本收集模式
+  if (isCollectModeRequested(window.location.search)) initializeDatasetCollector();
 
   const { dom, modules, services } = helper;
   if ('ResizeObserver' in window && dom.rail) {

@@ -6,6 +6,7 @@ const bootstrapSource = await readFile(bootstrapPath, 'utf8');
 const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const imports = [
   "./constants.js",
+  "./dataset-collector.js",
   "./disclaimer.js",
   "./ffmpeg-service.js",
   "./logger.js",
@@ -28,6 +29,7 @@ const startupCalls = [
   'initializeOcrIntegration()',
   'initializeViolationEditor(helper.dom.violationEditorRoot)',
   'initializeTimeline()',
+  'if (isCollectModeRequested(window.location.search)) initializeDatasetCollector()',
   'await initializeFfmpegService()',
   'await services.ffmpeg.start()',
   'modules.editorLite = createSnapshotEditor()',

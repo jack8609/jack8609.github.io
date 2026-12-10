@@ -57,7 +57,7 @@ py -m http.server 4173 --bind 127.0.0.1
 
 1. `getViolationHelper()` 建立 DOM 快取與跨模組 state。
 2. 初始化 config、utils、logger、disclaimer、theme、OCR service。
-3. 建立違規編輯器，再註冊 timeline service。
+3. 建立違規編輯器，再註冊 timeline service。若網址帶 `?collect=1`，接著初始化樣本收集模式（`dataset-collector.js`）。
 4. 安裝 rail 的 `ResizeObserver`。
 5. 載入與啟動 FFmpeg service。
 6. 建立私有 EditorLite API，註冊影片操作 handlers。
@@ -86,6 +86,7 @@ py -m http.server 4173 --bind 127.0.0.1
 | `timeline.js` | `initializeTimeline()`，`services.timeline` | metadata、播放時間、雙滑桿、預覽跳轉與選取色帶。 |
 | `snapshot-editor.js` | `createSnapshotEditor()`，`modules.editorLite` | EditorLite 所有 Canvas、繪圖、裁切、產圖與清單私有狀態。 |
 | `video-actions.js` | `initializeVideoActions()` | 選檔、TS 重封裝、剪輯、完整轉檔、縮圖與 EditorLite 協調。 |
+| `dataset-collector.js` | `initializeDatasetCollector()`、`isCollectModeRequested()`，`services.datasetCollector`（僅 `?collect=1`） | 開發者用的車牌樣本收集：監聽裁切與 OCR 事件、確認號碼、以 File System Access API 寫入 PNG 與 `manifest.jsonl`、IndexedDB 保存資料夾授權。另匯出純函式供契約測試使用。 |
 | `bootstrap.js` | `bootstrap()` | 唯一組裝、依賴順序與頁面層級協調。 |
 
 ## 共享契約
@@ -111,7 +112,9 @@ services.timeline.clampAndPreview(which);
 services.timeline.resetClipUI(duration);
 ```
 
-影片操作只能經由 `services.ffmpeg.instance` 操作虛擬檔案與執行命令。快照編輯器只可以呼叫 `services.ocr.recognize(canvas)`。
+影片操作只能經由 `services.ffmpeg.instance` 操作虛擬檔案與執行命令。快照編輯器只可以呼叫 `services.ocr.recognize(canvas)`；除此之外，它只能透過下方「跨模組事件」對外通知，不得直接呼叫其他 service。
+
+`services.datasetCollector` 只在 `?collect=1` 時存在，其他模組不得依賴它。
 
 ### `modules`
 
@@ -174,6 +177,25 @@ if (typeof PlateOCR !== 'undefined') {
 - 檔案格式：`# 縣市名稱` 開新分類，其後每行一個違規項目文字（不需要引號或逗號）；空白行忽略；分類標題底下若沒有任何項目就不會成立，因此可以安心把純文字說明也用 `#` 開頭寫在檔案裡。
 - `通用` 是特殊分類：所有縣市的下拉選單都會自動聯集「通用＋該縣市專屬項目」；`通用` 本身也可以直接被選取。
 - 讀取相容 UTF-8（含 BOM）與 Big5 編碼、CRLF/LF/CR 換行，解析失敗或抓不到檔案時視為空清單，不會讓整個違規編輯器掛掉。
+
+### 跨模組事件
+
+發出端只負責 `window.dispatchEvent(new CustomEvent(...))`，不得知道誰在接收；沒有接收者時不得影響原有功能。
+
+| 事件 | 發出端 | `detail` | 時機 |
+| --- | --- | --- | --- |
+| `vh:plate-cropped` | `snapshot-editor.js` | `{ canvas, crop: { x, y, w, h }, videoSize: [w, h], time }`，座標為影片原始像素 | 「選取車牌」裁切完成，**必須在觸發 OCR 之前**發出 |
+| `vh:plate-ocr-result` | `ocr-integration.js` | 成功：`{ canvas, left, right, rawText }`；失敗或忙碌略過：`{ canvas, error }` | 每次 `services.ocr.recognize(canvas)` 結束都必須發出一次 |
+
+`canvas` 是同一個物件參照，接收端以它對應是哪一張裁切。
+
+### 樣本收集模式（`?collect=1`）
+
+- 開發者工具，網址不帶 `?collect=1` 時不得出現任何 UI 或監聽器。
+- 只支援 File System Access API（Chrome / Edge）；不支援時面板顯示提示，不提供其他儲存方式。
+- 輸出到使用者選擇的本機資料夾：`<車牌>_<yyyyMMdd-HHmmss>_<序號>.png`（從裁切 canvas 直接輸出的無損 PNG）與 `manifest.jsonl`（每張一行：`file`、`label`、`ocr`、`source`、`time`、`crop`、`videoSize`、`savedAt`）。
+- `manifest.jsonl` 的 `ocr`：`null` 表示沒有執行 OCR（或失敗、逾時），`""` 表示執行了但沒有讀到字元。
+- 樣本含車牌與時間地點資訊，屬敏感資料：不得寫入或提交到本 repo（公開的 GitHub Pages）。
 
 ## 驗證
 

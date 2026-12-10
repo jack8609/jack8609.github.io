@@ -106,9 +106,16 @@ export function initializeOcrIntegration() {
     return state.ocr.libsPromise;
   }
 
+  // 通知其他模組（例如 ?collect=1 的樣本收集模式）這張裁切的辨識結果；
+  // canvas 用來對應是哪一張裁切。失敗或略過時也要通知（帶 error），避免對方一直等待。
+  function notifyOcrResult(detail) {
+    window.dispatchEvent?.(new CustomEvent('vh:plate-ocr-result', { detail }));
+  }
+
   async function triggerAutoPlateOCR(canvas) {
     if (state.ocr.isBusy) {
       toast('上一次車牌辨識尚未完成，請稍候');
+      notifyOcrResult({ canvas, error: 'busy' });
       return;
     }
     state.ocr.isBusy = true;
@@ -132,10 +139,12 @@ export function initializeOcrIntegration() {
         plate2.dispatchEvent(new Event('input', { bubbles: true }));
         filled = true;
       }
+      notifyOcrResult({ canvas, left: result.left || '', right: result.right || '', rawText: result.rawText || '' });
       toast(filled ? `車牌辨識完成：${result.left || ''}-${result.right || ''}（請核對）` : '車牌辨識結果空白，請手動輸入');
     } catch (error) {
       console.error('車牌自動辨識失敗：', error);
       toast('車牌辨識失敗，請手動輸入');
+      notifyOcrResult({ canvas, error: error?.message || String(error) });
     } finally {
       state.ocr.isBusy = false;
     }

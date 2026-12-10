@@ -9,6 +9,7 @@ $checks = @(
   @{ ModulePath = 'modules/app/disclaimer.js'; TestPath = 'tests/disclaimer-contract.test.mjs' },
   @{ ModulePath = 'modules/app/theme.js'; TestPath = 'tests/theme-contract.test.mjs' },
   @{ ModulePath = 'modules/app/ocr-integration.js'; TestPath = 'tests/ocr-integration-contract.test.mjs' },
+  @{ ModulePath = 'modules/app/dataset-collector.js'; TestPath = 'tests/dataset-collector-contract.test.mjs' },
   @{ ModulePath = 'modules/app/violation-editor.js'; TestPath = 'tests/violation-editor-contract.test.mjs' },
   @{ ModulePath = 'modules/app/ffmpeg-service.js'; TestPath = 'tests/ffmpeg-service-contract.test.mjs' },
   @{ ModulePath = 'modules/app/timeline.js'; TestPath = 'tests/timeline-contract.test.mjs' },
