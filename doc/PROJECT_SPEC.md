@@ -157,6 +157,9 @@ if (typeof PlateOCR !== 'undefined') {
 ```
 
 - 禁止使用 `window.PlateOCR`。現有引擎可提供 lexical binding，但不保證建立 `window` 屬性。
+- 辨識路徑：透視校正與對比強化後，先嘗試「情境 D：字元定位切割」（`CONF.charSegEnabled`）：以連通區塊找出高度相近、排成一排的字元，用中間的分隔圓點（或明顯間隙、或 3 英 + 4 數格式）決定分組，只把字元重繪到白底後整行辨識（多種字高逐位投票），再做英數混淆校正。找不到可信的字元列時，退回原本的垂直投影群組切割（情境 C）與整條辨識（情境 A／B）。
+- `selectCharacterRow`、`inferMissingCharacters`、`correctGroupType` 為不依賴 OpenCV 的純函式，契約測試見 `tests/plate-ocr-charseg-contract.test.mjs`。
+- 調整辨識參數前後，必須用批次評估頁面比較準確率（`dev/plate-eval.html?charseg=0` 為舊流程，`?conf.<參數>=<JSON 值>` 可覆寫任一 `CONF` 參數）。
 
 ### FFmpeg
 

@@ -43,7 +43,7 @@ function percent(value) {
 }
 
 function shortMode(mode) {
-  const match = /^情境 ([A-C])/.exec(mode || '');
+  const match = /^情境 ([A-Z])/.exec(mode || '');
   return match ? `情境 ${match[1]}` : (mode || '');
 }
 
@@ -154,6 +154,8 @@ async function evaluateSample(sample, index) {
         prediction,
         rawText: result.rawText ?? '',
         mode: result.mode ?? '',
+        charSeg: result.charSeg ?? null,
+        charSegFailure: result.charSegFailure ?? null,
         usedFallback: !!result.usedFallback,
         ms: Math.round(performance.now() - started)
       },
@@ -256,6 +258,21 @@ runButton.addEventListener('click', async () => {
     setStatus('PlateOCR 尚未載入，請確認頁面是透過 HTTP 伺服器開啟', 'bad');
     return;
   }
+  // 網址參數可切換辨識設定，方便比較新舊版本：
+  //   ?charseg=0                停用字元定位切割（情境 D），即舊流程
+  //   ?conf.charTargetHeight=32 覆寫任一 PlateOCR.CONF 參數（值以 JSON 解析）
+  const params = new URLSearchParams(location.search);
+  const overrides = {};
+  if (params.has('charseg')) overrides.charSegEnabled = params.get('charseg') !== '0';
+  for (const [key, value] of params) {
+    if (!key.startsWith('conf.')) continue;
+    const name = key.slice(5);
+    if (!(name in PlateOCR.CONF)) { setStatus(`未知的設定：${name}`, 'bad'); return; }
+    try { overrides[name] = JSON.parse(value); } catch { overrides[name] = value; }
+  }
+  Object.assign(PlateOCR.CONF, overrides);
+  const config = { charSegEnabled: PlateOCR.CONF.charSegEnabled, overrides };
+
   running = true;
   runButton.disabled = true;
   folderInput.disabled = true;
@@ -283,12 +300,13 @@ runButton.addEventListener('click', async () => {
     folder: window.__plateEvalFolder || null,
     userAgent: navigator.userAgent,
     totalSeconds: Math.round((performance.now() - started) / 100) / 10,
+    config,
     summary,
     results
   };
   window.__plateEvalReport = report;
   renderSummary(summary);
-  setStatus(`完成：${summary.total} 張，耗時 ${report.totalSeconds} 秒`, 'ok');
+  setStatus(`完成：${summary.total} 張，耗時 ${report.totalSeconds} 秒（字元定位切割：${config.charSegEnabled ? '開' : '關'}${Object.keys(overrides).length ? `，覆寫 ${JSON.stringify(overrides)}` : ''}）`, 'ok');
   running = false;
   runButton.disabled = false;
   folderInput.disabled = false;
