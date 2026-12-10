@@ -197,6 +197,14 @@ if (typeof PlateOCR !== 'undefined') {
 - `manifest.jsonl` 的 `ocr`：`null` 表示沒有執行 OCR（或失敗、逾時），`""` 表示執行了但沒有讀到字元。
 - 樣本含車牌與時間地點資訊，屬敏感資料：不得寫入或提交到本 repo（公開的 GitHub Pages）。
 
+### 批次評估頁面（`dev/plate-eval.html`）
+
+- 開發者工具，收集面板有連結。以 `<input webkitdirectory>` 讀取樣本資料夾（唯讀，任何瀏覽器皆可），對每張圖執行 `PlateOCR.runPipeline`，與正確答案比對。
+- 正確答案優先取 `manifest.jsonl` 的 `label`，沒有 manifest 時取自檔名（`parseLabelFromFileName`）；只讀資料夾第一層。
+- 辨識引擎以一般 `<script>` 依 `config.ocrScripts` 相同順序載入，使用裸識別字 `PlateOCR`。頁面只量測，不得修改辨識流程或其參數。
+- 準確率計算放在 `dev/plate-eval-metrics.js`（純函式，契約測試 `tests/plate-eval-metrics-contract.test.mjs`）：整串完全正確率、字元正確率（1 − 編輯距離 / 答案長度，不計連字號）、依裁切寬度／辨識路徑／車牌分組、可對齊時的錯字配對。
+- 結果可下載為 JSON；`window.__plateEvalReport` 提供給自動化測試讀取。
+
 ## 驗證
 
 執行所有語法、契約與 CRLF 相容 diff 檢查：
@@ -254,6 +262,7 @@ violation-items.txt        Project-root violation dropdown list (beside index.ht
 ffmpeg/, core/             FFmpeg wrapper and WebAssembly runtime
 plate-ocr/, opencv/, tesseract/
                            OCR engine assets
+dev/                       Developer tools (plate OCR batch evaluation page)
 tests/                     Per-module Node contract tests
 tools/                     PowerShell syntax and aggregate validators
 doc/PROJECT_SPEC.md        This handover specification

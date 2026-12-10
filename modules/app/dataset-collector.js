@@ -298,6 +298,10 @@ export function initializeDatasetCollector({ win = window, doc = document } = {}
 
   const panel = el(doc, 'section', { id: PANEL_ID }, [
     el(doc, 'div', { className: 'dc-title' }, [el(doc, 'span', { textContent: '車牌樣本收集' }), countText]),
+    el(doc, 'a', {
+      className: 'dc-muted', href: './dev/plate-eval.html', target: '_blank', rel: 'noopener',
+      textContent: '開啟批次評估頁面 ↗'
+    }),
     el(doc, 'div', { className: 'dc-row' }, [folderText, folderButton]),
     previewImg,
     ocrText,
