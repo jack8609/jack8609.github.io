@@ -312,6 +312,8 @@ export function initializeDatasetCollector({ win = window, doc = document } = {}
   // 正在存檔（可能在等 OCR）的那一張；等待期間使用者可能已經裁切了新的一張
   let saving = null;
   let labelEditedByUser = false;
+  // 上一張存入的號碼與來源影片：同一段影片通常會連續裁切同一台車，下一張直接沿用
+  let lastSaved = null;
   let busy = false;
 
   function setMessage(text, isError = false) {
@@ -416,6 +418,7 @@ export function initializeDatasetCollector({ win = window, doc = document } = {}
       }
       const blob = await current.blobPromise;
       const { file } = await collector.save({ ...current.meta, blob, label, ocr: current.ocr });
+      lastSaved = { label, source: current.meta.source };
       // 等待 OCR 期間若已經裁切了新的一張，不要把新的那張清掉
       if (pending === current) clearPending();
       setMessage(`已存入 ${file}`);
@@ -456,10 +459,15 @@ export function initializeDatasetCollector({ win = window, doc = document } = {}
       previewImg.src = current.previewUrl;
     }).catch((error) => setMessage(error.message, true));
 
-    labelInput.value = utils.getPlateFromInputs() || '';
+    const sameVideo = lastSaved && lastSaved.source === current.meta.source;
+    labelInput.value = sameVideo ? lastSaved.label : (utils.getPlateFromInputs() || '');
+    // 沿用的號碼是使用者確認過的，OCR 結果不得覆蓋
+    labelEditedByUser = !!sameVideo;
     setMessage('');
     render();
     labelInput.focus();
+    // 全選：同一台車直接按 Enter，換車直接打字覆蓋
+    labelInput.select();
   });
 
   win.addEventListener(PLATE_OCR_RESULT_EVENT, (event) => {
