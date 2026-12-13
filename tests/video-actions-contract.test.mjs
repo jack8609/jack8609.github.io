@@ -75,6 +75,9 @@ assert.match(source, /if \(state\.video\.selectedFileRaw !== file\) return;\s*co
 assert.match(source, /services\.dashcamGps\?\.recordAtTime\(state\.video\.gpsRecords, t\)/);
 assert.match(source, /modules\.violationEditor\?\.setDateTime\?\.\(gpsRecord\)/);
 assert.match(source, /gpsRecords: null/);
+// 同一秒的座標（定位有效才顯示）；換檔時先隱藏
+assert.match(source, /modules\.violationEditor\?\.setLocation\?\.\(gpsRecord\?\.valid \? gpsRecord : null\)/);
+assert.match(source, /gpsRecords: null\s*\}\);\s*modules\.violationEditor\?\.setLocation\?\.\(null\);/);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const { initializeVideoActions } = await import(moduleUrl);
 initializeVideoActions();

@@ -92,6 +92,7 @@ export function initializeVideoActions() {
       selectedFileRaw: null, playableBlob: null, playableName: '',
       autoMp4Blob: null, autoMp4Url: '', currentObjectURL: '', gpsRecords: null
     });
+    modules.violationEditor?.setLocation?.(null);
     setActionsEnabled(false);
 
     if (!file) {
@@ -273,6 +274,8 @@ export function initializeVideoActions() {
       // 原始 .TS 有內嵌 GPS 時，依擷取當下的秒數填入違規日期時間
       const gpsRecord = services.dashcamGps?.recordAtTime(state.video.gpsRecords, t);
       const dateFilled = !!gpsRecord && !!modules.violationEditor?.setDateTime?.(gpsRecord);
+      // 同一秒的座標：顯示給使用者複製或開地圖（定位無效時隱藏）
+      modules.violationEditor?.setLocation?.(gpsRecord?.valid ? gpsRecord : null);
       const pad = (n) => String(n).padStart(2, '0');
       toast(dateFilled
         ? `已擷取縮圖（${ss}s），已依影片 GPS 填入 ${gpsRecord.year}/${pad(gpsRecord.month)}/${pad(gpsRecord.day)} ${pad(gpsRecord.hour)}:${pad(gpsRecord.minute)}（請核對）`

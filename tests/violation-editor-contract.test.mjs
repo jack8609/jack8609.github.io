@@ -10,6 +10,9 @@ const elements = new Map();
 function createElement() {
   return {
     value: '',
+    textContent: '',
+    href: '',
+    style: {},
     checked: false,
     disabled: false,
     _innerHTML: '',
@@ -42,7 +45,8 @@ const root = {
     this.markup = value;
     for (const id of [
       've-plate1', 've-plate2', 've-auto-ocr', 'city-select', 've-violation',
-      've-date', 've-hour', 've-minute', 've-road', 've-output', 've-pause', 've-copy'
+      've-date', 've-hour', 've-minute', 've-road', 've-output', 've-pause', 've-copy',
+      've-location', 've-coords', 've-copy-coords', 've-map-link'
     ]) {
       elements.set(`#${id}`, createElement());
     }
@@ -157,6 +161,20 @@ assert.strictEqual(window.ViolationHelper.modules.violationEditor.init, initiali
   assert.equal(editor.setDateTime({ year: 2030, month: 13, day: 2, hour: 9, minute: 5 }), false);
   assert.equal(editor.setDateTime({ year: 2030, month: 1, day: 2, hour: 24, minute: 5 }), false);
   assert.equal(date.value, '2030-01-02');
+
+  // 影片內嵌 GPS 的座標：顯示座標與 Google 地圖網址（只開網頁，不用付費 API）；無效或 null 時隱藏
+  const box = elements.get('#ve-location');
+  assert.equal(box.style.display, undefined, '初始由 HTML 隱藏，setLocation 才會改');
+  assert.match(root.innerHTML, /id="ve-location" style="display: none;"/);
+  assert.equal(editor.setLocation({ lat: 10.5, lon: 20.25 }), true);
+  assert.equal(box.style.display, '');
+  assert.equal(elements.get('#ve-coords').textContent, '10.500000, 20.250000');
+  assert.equal(elements.get('#ve-map-link').href, 'https://www.google.com/maps/search/?api=1&query=10.500000%2C20.250000');
+  assert.equal(editor.setLocation(null), false);
+  assert.equal(box.style.display, 'none');
+  assert.equal(editor.setLocation({ lat: null, lon: 20 }), false);
+  assert.equal(editor.setLocation({ lat: 91, lon: 20 }), false);
+  assert.match(root.innerHTML, /id="ve-map-link"[^>]*target="_blank" rel="noopener noreferrer"/);
 }
 assert.ok(fetchedUrls.some((url) => url.includes('/modules/app/violation-items.txt')), '應抓取跟隨程式碼位置的清單');
 assert.ok(fetchedUrls.some((url) => !url.includes('/modules/app/violation-items.txt')), '應抓取專案 root 位置的清單');

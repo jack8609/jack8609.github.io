@@ -269,6 +269,13 @@ html[data-theme="light"] {
 .violation-editor .btn { background: var(--panel); color: var(--fg); border-color: var(--border); cursor: pointer; }
 .violation-editor .btn:hover { background: var(--btn-hover-bg); border-color: var(--btn-border); }
 
+/* 影片內嵌 GPS 的座標列：複製座標、在 Google 地圖開啟 */
+.violation-editor .ve-location { flex-wrap: wrap; }
+.violation-editor .ve-location > span:first-child { font-size: 14px; color: var(--muted-fg); }
+.violation-editor .ve-coords { font-family: ui-monospace, Consolas, monospace; user-select: all; }
+.violation-editor a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.violation-editor .ve-location-hint { color: var(--muted-fg); }
+
 /* Light 覆寫（提高對比） */
 html[data-theme="light"] .violation-editor label { color: var(--fg); }
 html[data-theme="light"] .violation-editor input[type="text"],

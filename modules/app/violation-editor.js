@@ -175,6 +175,14 @@ export function initializeViolationEditor(root) {
           <input id="ve-road" type="text" style="min-width: 240px; flex: 1 1 auto;"
                  value="違規地址" placeholder="請在此填寫違規地址" aria-label="請在此填寫違規地址" />
         </div>
+        <!-- 影片內嵌 GPS 的座標（擷取縮圖時才出現）：自己到地圖上查地址，網站不代查、不用付費服務 -->
+        <div class="group full ve-location" id="ve-location" style="display: none;">
+          <span>座標：</span>
+          <span class="ve-coords" id="ve-coords"></span>
+          <button class="btn" id="ve-copy-coords" type="button">複製座標</button>
+          <a class="btn" id="ve-map-link" href="#" target="_blank" rel="noopener noreferrer">在 Google 地圖開啟</a>
+          <small class="ve-location-hint">位置僅供參考，請對照影片畫面確認</small>
+        </div>
       </div>
 
       <div class="preview" aria-live="polite">
@@ -282,6 +290,16 @@ export function initializeViolationEditor(root) {
         alert('複製失敗，請手動選取後按 Ctrl+C。');
       }
     });
+
+    $('#ve-copy-coords').addEventListener('click', async () => {
+      const text = $('#ve-coords').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(`已複製座標 ${text}`);
+      } catch {
+        alert(`複製失敗，請手動選取座標：${text}`);
+      }
+    });
     $('#ve-auto-ocr').addEventListener('change', function () {
       try {
         localStorage.setItem(autoOcrStorageKey, this.checked ? '1' : '0');
@@ -325,7 +343,21 @@ export function initializeViolationEditor(root) {
     return true;
   }
 
-  Object.assign(modules.violationEditor, { getPlate, setPlate, setDateTime });
+  // 顯示影片內嵌 GPS 的座標與「在 Google 地圖開啟」連結（只是開網頁，不是付費 API）；
+  // 傳 null 或無效座標時隱藏。回傳是否有顯示。
+  function setLocation(location) {
+    const box = $('#ve-location');
+    const { lat, lon } = location || {};
+    const valid = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    box.style.display = valid ? '' : 'none';
+    if (!valid) return false;
+    const coords = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    $('#ve-coords').textContent = coords;
+    $('#ve-map-link').href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat.toFixed(6)},${lon.toFixed(6)}`)}`;
+    return true;
+  }
+
+  Object.assign(modules.violationEditor, { getPlate, setPlate, setDateTime, setLocation });
 
   buildTimeOptions();
   setDefaultDateTime();
