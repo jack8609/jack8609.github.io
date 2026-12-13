@@ -60,6 +60,32 @@ python -m venv .venv
 - **第一批結果（2026-12-13）**：抽出 249 張；剔除圖片來源 36 張、Claude 檢查開發組剔除 5 張（讀不出來或車牌被切掉）、使用者檢查保留組剔除 35 張。最後開發組 143 張（13 台車）、保留組 30 張（6 台車）。開發組框到的都是正確的車。
 - **保留組**：選從未進過樣本集的車。開發組的總覽圖由 Claude 檢查；保留組只由使用者用 `review.py html` 產生的網頁剔除錯誤樣本，Claude 不看保留組的個別圖片。
 
+## 自動偵測車牌（2026-12-13 起，分支 feature/auto-plate-detect）
+
+目標：擷取縮圖後自動標出所有候選車牌，使用者點選目標，以該框加留白走原本的裁切與辨識流程；手動拉框照樣可用。
+
+### 階段 1：偵測引擎
+
+`plate-ocr/onnx-plate-detector.js`（一般 script，宣告 `const OnnxPlateDetector`），以 onnxruntime-web 執行 open-image-models 的 `yolo-v9-t-640-license-plate-end2end`（7.5MB，MIT，與「自動抽取樣本」用的是同一個模型）。
+
+- 前處理照 `open_image_models/detection/core/yolo_v9/preprocess.py`：等比縮放到長邊 640（INTER_LINEAR、允許放大），補灰色 114，補邊 top/left = round(d − 0.1)；RGB、除以 255、NCHW。尺寸計算用四捨六入五成雙（Python `round`）。
+- 後處理照 `postprocess.py`：座標減浮點數 dw/dh 再除以縮放比；模型已內建 NMS。差異：保留浮點座標並夾在畫面內（Python 版最後以 `int()` 截斷、不夾）。
+- 縮放沿用 `onnx-plate-reader.js` 的 JS 雙線性實作（與 OpenCV 同公式），偵測引擎自帶一份，不依賴辨識引擎。
+- 純函式 `letterboxParams`、`letterboxToTensor`、`parseDetections`、`cropRectWithMargin` 的契約測試見 `tests/onnx-plate-detector-contract.test.mjs`；letterbox 的期望值逐一以 Python 版核對過。
+
+**Python 與瀏覽器一致性**（`tools/plate-eval/detect_reference.py` 對 `run-detect-eval.mjs`，`compare-detect.mjs` 比對）：
+
+| 畫面 | 框數（分數 ≥ 0.1） | 座標最大差 | 分數最大差 |
+| --- | --- | --- | --- |
+| 還原的整張畫面 49 張（2560×1440、1920×1080，整數倍縮小） | 91 對 91，全部配對 | 0.00 px | 0.0000 |
+| 同一批抽 10 張縮成寬 1700（非整數倍縮放） | 17 對 18（多一個接近 0.1 門檻的低分框） | 0.12 px | 0.0037 |
+
+整數倍縮小時雙線性權重剛好是 0 或 0.5，兩邊逐位元相同；非整數倍時差在定點數捨入，可忽略。headless Edge 每張約 440 ms（2560×1440，單執行緒 wasm）。
+
+### 評估資料：還原整張畫面
+
+`tools/plate-eval/restore_fullframes.py`：手動樣本 manifest 每筆有影片檔名、擷取秒數與手動框。依序讀畫格（不用時間跳轉），在擷取秒數前後 1 秒內挑「手動框範圍」與樣本 PNG 最接近的畫格存成整張 PNG（輸出在 repo 以外）。49 張全部還原，最佳畫格的均方差 1～3（解碼器差異），次佳多在數百以上；有一個來源的時間軸差約 0.9 秒，靠像素比對才找對。
+
 ## ONNX 引擎比較（2026-12-13）
 
 `plate-ocr/onnx-plate-reader.js`：以 onnxruntime-web 在瀏覽器執行 fast-plate-ocr 的全球車牌模型，介面與 `PlateOCR.runPipeline` 相同（回傳 `left`、`right`、`rawText`）。評估頁 `?engine=onnx[&model=xs|s][&exclude=IO][&format=0]`。

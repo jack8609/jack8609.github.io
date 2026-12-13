@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>車牌偵測批次評估</title>
+  <style>
+    body { margin: 0; padding: 20px; font: 14px/1.5 system-ui, "Microsoft JhengHei", sans-serif; color: #111827; background: #f6f7f9; }
+    main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    section { background: #fff; border: 1px solid #d1d5db; border-radius: 8px; padding: 14px 16px; }
+    .muted { color: #6b7280; font-size: 13px; }
+    pre { white-space: pre-wrap; margin: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+  </style>
+  <!-- 與主頁相同的執行環境；偵測與辨識各自的模型由 onnxruntime 依 baseUrl 下載 -->
+  <script src="../onnxruntime/ort.wasm.min.js"></script>
+  <script src="../plate-ocr/onnx-plate-reader.js"></script>
+  <script src="../plate-ocr/onnx-plate-detector.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>車牌偵測批次評估</h1>
+    <p class="muted">選擇「整張畫面」資料夾（PNG ＋ <code>manifest.jsonl</code>，每筆含 <code>label</code> 與手動框 <code>crop</code>），
+      對每張畫面執行車牌偵測，並比較「手動框＋辨識」與「偵測框加留白＋辨識」。只在本機瀏覽器內處理，不上傳任何檔案。
+      參數：<code>?threshold=0.1</code>（記錄框的最低分數）、<code>?margins=l,t,r,b;l,t,r,b</code>（要比較的留白組合）。
+      自動化見 <code>tools/plate-eval/run-detect-eval.mjs</code>。</p>
+  </header>
+  <section>
+    <input type="file" id="folder" webkitdirectory multiple>
+    <button id="run" disabled>開始</button>
+    <p id="status" class="muted">尚未選擇資料夾</p>
+  </section>
+  <section><pre id="summary"></pre></section>
+</main>
+<script src="plate-detect-eval.js"></script>
+</body>
+</html>
