@@ -804,6 +804,7 @@ export function createSnapshotEditor() {
         hoverCandidate = null;
         chosenCandidate = null;
         clearTimeout(candidateHintTimer);
+        candidateLayer?.querySelectorAll('.plate-candidate-hint').forEach((el) => el.remove());
         renderCandidates();
       }
 

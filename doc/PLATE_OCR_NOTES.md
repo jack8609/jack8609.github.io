@@ -129,7 +129,7 @@ python -m venv .venv
 - 只有這 49 張整張畫面（13 台車），沒有保留組；以上數字都是開發組成績。之後收集新樣本時，`restore_fullframes.py` 可直接產生新的評估組。
 - 可能的後續（未做）：以 2～3 種留白各辨識一次再投票，可能救回「辨識對裁切範圍敏感」的那 2 張；需要新的保留組驗證，且每次點選多花約 40 ms。
 
-### 階段 3：UI（進行中）
+### 階段 3：UI
 
 使用者拍板（2026-12-13）：
 - **樣式**：青色（#00e5ff）虛線框＋左上角編號（依由左到右）＋半透明青色色塊；滑鼠移上去變實線加粗、色塊加深。不用紅色，避免和使用者的紅框標註混淆。
@@ -145,8 +145,17 @@ Claude 自行決定：
 進度：
 - [x] `constants.js`、`ocr-integration.js`（`services.ocr.detect`）與契約測試
 - [x] `snapshot-editor.js`（含契約測試）、`css/snapshot-editor.css`：候選圖層（`staticImageContainer` 內）、`onSelectEnd` 的點擊命中→`finalCropCoords = crop`→`confirmCropArea()`、`onSelectMove` 未拖曳時做 hover、`setTool` 切換顯示、ResizeObserver 重新定位、`onSelectStart` 重設 `currentX/Y`
-- [ ] `doc/PROJECT_SPEC.md` 更新（`services.ocr.detect`、快照編輯器可呼叫 detect、載入順序加入偵測引擎）
-- [ ] chrome-devtools MCP 實測：多台車點選、偵測不到改手動拉框、換縮圖清除、最終截圖不含候選
+- [x] `doc/PROJECT_SPEC.md` 更新（`services.ocr.detect`、快照編輯器可呼叫 detect、載入順序加入偵測引擎）
+- [x] chrome-devtools MCP 實測（本機，還原的整張畫面直接餵給快照編輯器）：
+  - 勾選自動辨識後辨識與偵測引擎一起載入，兩者皆就緒。
+  - 4 台車的畫面標出 4 個候選；滑鼠移上去變 hover；點選第 2 個 → 發出 `vh:plate-cropped`、辨識填入 7 碼車牌、工具切回紅框、候選隱藏；切回「選取車牌」候選重現且標示已選的那個。
+  - 拖曳手動拉框照常裁切並辨識。
+  - 連續換兩張縮圖只留最後一張的結果；全黑畫面顯示「未偵測到車牌，請拖曳框選」。
+  - 有 4 個候選顯示時產生最終截圖：圖中候選青色像素為 0。
+  - 實測抓到的錯誤：前一張的「未偵測到」提示會留到下一張，已修正（換縮圖時一併清除）。
+- 自行決定：頁尾與警語加上 open-image-models 偵測模型（MIT）的致謝。
+- 已知行為（沿用既有設計）：選過車牌後，新縮圖預設工具是紅框，候選要切到「選取車牌」才看得到。若希望每張縮圖都先顯示候選，可改成「有候選時預設選取車牌工具」，待使用者決定。
+- 測試注意：同一個瀏覽器設定檔曾因 coi-serviceworker 留下舊版 `constants.js`（仍指向已移除的 Tesseract），強制重新整理也無效；改用全新的隔離環境才正常。使用者端若遇到「辨識引擎載入失敗」，清除網站資料即可。
 
 ## ONNX 引擎比較（2026-12-13）
 
