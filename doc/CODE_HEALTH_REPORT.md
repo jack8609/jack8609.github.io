@@ -54,8 +54,8 @@
 ## 四、測試、部署與分支
 
 - **4 個測試失敗**（✅ 網站的 3 個已在 `fix/app-bugs` 套用 09a3804 修正：程式是刻意改的，過期的是測試）：`constants`、`timeline`、`utils`（main 上原本就壞，測試預期與程式不同步），以及插件的 `extension-schema`（欄位順序在 825bdea 調整過，測試沒更新）。`tools/validate-app-contracts.ps1` 遇到第一個失敗就停止，所以後面的測試實際上不會被跑到。
-- **沒有 CI 跑測試**：GitHub Actions 只負責部署。測試都是純 Node，加一個 `node tests/*.test.mjs` 的步驟就能在每次 push 時擋下回歸。
-- **部署上傳整個 repo**（`path: '.'`），連 `tests/`、`tools/`、`doc/`、`extension/` 都放上 GitHub Pages。不會出錯，但沒有必要。
+- ✅ **沒有 CI 跑測試**（已加：Windows runner 跑全部 `tests/*.test.mjs`，通過才部署）：GitHub Actions 只負責部署。測試都是純 Node，加一個 `node tests/*.test.mjs` 的步驟就能在每次 push 時擋下回歸。
+- ✅ **部署上傳整個 repo**（已改為只上傳網站需要的檔案；`extension/` 保留，因其設定檔可能被直接下載）（原本 `path: '.'`），連 `tests/`、`tools/`、`doc/`、`extension/` 都放上 GitHub Pages。不會出錯，但沒有必要。
 - **分支**：`feature/plate-dataset-collector` 有 5 個 commit 尚未 push；另有一個含真實車牌的備份分支，確認不需要後要刪除。
 
 ## 五、插件（`extension/`）
@@ -73,7 +73,7 @@
 | ✅ 2 | 修 B1～B7，各附測試 | 從 main 開 `fix/app-bugs` | 與辨識無關，可以獨立合併 |
 | ✅ 3 | 依階段 1 的結果替換辨識引擎；若替換，就移除 OpenCV、Tesseract 與 D4 的實驗分支（E2、E7 一併解決） | `feature/plate-dataset-collector` | 替換條件：在瀏覽器內實測，手動樣本與保留組都明顯勝出 |
 | ✅ 4 | 效率：E1（FFmpeg 延後載入）、E3、E5、E6，評估 E4 | `perf/app` | E1 會改到規格書的啟動順序，連同規格書一起更新。E4（WORKERFS）牽涉 FFmpeg 參數與手機記憶體，需要實機測試，暫緩 |
-| 5 | 結構整理：D1、D2、D3、D5～D8，修正 3 個失敗的測試，加 CI 測試步驟，部署時只上傳網站需要的檔案 | `refactor/...` | 放在最後，避免和前面的功能改動互相衝突 |
+| ✅ 5 | 結構整理：D1、D2、D3、D5～D8，修正 3 個失敗的測試，加 CI 測試步驟，部署時只上傳網站需要的檔案 | `refactor/...` | 放在最後，避免和前面的功能改動互相衝突 |
 
 `plate-ocr.js` 的整理（D3 裡的 OCR 參數、D4）刻意排在階段 3 之後：如果引擎被換掉，這些程式碼會整段移除，先整理是白工。
 
