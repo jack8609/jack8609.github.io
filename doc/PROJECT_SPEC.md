@@ -58,7 +58,7 @@ py -m http.server 4173 --bind 127.0.0.1
 2. 初始化 config、utils、logger、disclaimer、theme、OCR service。
 3. 建立違規編輯器，再註冊 timeline service。若網址帶 `?collect=1`，接著初始化樣本收集模式（`dataset-collector.js`）。
 4. 安裝 rail 的 `ResizeObserver`。
-5. 載入與啟動 FFmpeg service。
+5. 載入 FFmpeg service 入口，並在背景開始載入核心（`services.ffmpeg.start()` 不等待）。
 6. 建立私有 EditorLite API，註冊影片操作 handlers。
 7. 以兩個 animation frame 重繪時間軸選取色帶。
 
@@ -67,7 +67,7 @@ py -m http.server 4173 --bind 127.0.0.1
 - `logger` 需要 `utils`。
 - 違規編輯器與快照編輯器需要 `services.ocr`。
 - `utils.resetClipUI()` 需要 `services.timeline` 在實際影片操作前完成註冊。
-- `video-actions` 需要 FFmpeg、timeline 與 EditorLite API。
+- `video-actions` 需要 `services.ffmpeg` 已註冊、timeline 與 EditorLite API；FFmpeg 核心不必已載入：選檔、預覽、擷取縮圖不需要它，TS 轉封裝、剪輯、完整轉檔在使用前 `await services.ffmpeg.ready()`。
 
 ## 模組清單
 
@@ -103,15 +103,16 @@ py -m http.server 4173 --bind 127.0.0.1
 services.ocr.load();
 services.ocr.recognize(canvas);
 
-await services.ffmpeg.start();
-services.ffmpeg.instance;
+services.ffmpeg.start();                  // 開始載入，重複呼叫只載入一次，失敗不拋出（記在 state.ffmpeg.error）
+const ffmpeg = await services.ffmpeg.ready();  // 等載入完成並回傳實例；失敗時拋出
+services.ffmpeg.instance;                 // 尚未就緒時為 null
 
 services.timeline.updateSelectionBar();
 services.timeline.clampAndPreview(which);
 services.timeline.resetClipUI(duration);
 ```
 
-影片操作只能經由 `services.ffmpeg.instance` 操作虛擬檔案與執行命令。快照編輯器只可以呼叫 `services.ocr.recognize(canvas)`；除此之外，它只能透過下方「跨模組事件」對外通知，不得直接呼叫其他 service。
+影片操作只能經由 `services.ffmpeg.ready()` 取得的實例操作虛擬檔案與執行命令。快照編輯器只可以呼叫 `services.ocr.recognize(canvas)`；除此之外，它只能透過下方「跨模組事件」對外通知，不得直接呼叫其他 service。
 
 `services.datasetCollector` 只在 `?collect=1` 時存在，其他模組不得依賴它。
 

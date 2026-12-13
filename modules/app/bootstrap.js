@@ -33,8 +33,10 @@ export async function bootstrap() {
     resizeObserver.observe(dom.rail);
   }
 
+  // FFmpeg 核心約 15MB，在背景載入：選檔、預覽、擷取縮圖不需要等它，
+  // 只有 TS 轉封裝、剪輯、完整轉檔會等 services.ffmpeg.ready()
   await initializeFfmpegService();
-  await services.ffmpeg.start();
+  services.ffmpeg.start();
 
   modules.editorLite = createSnapshotEditor();
   initializeVideoActions();

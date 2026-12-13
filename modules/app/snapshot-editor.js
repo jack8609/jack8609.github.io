@@ -665,6 +665,7 @@ export function createSnapshotEditor() {
         if (!generatedItems.length) { alert('目前沒有可清除的截圖'); return; }
         const ok = confirm('確定要刪除所有截圖嗎？此動作無法復原。');
         if (!ok) return;
+        generatedItems.forEach((item) => URL.revokeObjectURL(item.url));
         generatedItems.length = 0;
         if (generatedImagesArea) generatedImagesArea.innerHTML = '';
       }
@@ -713,7 +714,7 @@ export function createSnapshotEditor() {
 
       function removeGeneratedItem(id) {
         const idx = generatedItems.findIndex(x => x.id === id);
-        if (idx >= 0) generatedItems.splice(idx, 1);
+        if (idx >= 0) URL.revokeObjectURL(generatedItems.splice(idx, 1)[0].url);
         const el = document.getElementById(id);
         if (el) el.closest('.generated-image-card')?.remove();
       }
@@ -1525,15 +1526,21 @@ export function createSnapshotEditor() {
         mosaicItems.forEach(mz => {
           const { x, y, w, h } = mz.rect;
           if (w <= 0 || h <= 0) return;
-          const sx = Math.max(0, Math.round(x * scaleX));
-          const sy = Math.max(0, Math.round(y * scaleY));
-          const sw = Math.max(1, Math.round(w * scaleX));
-          const sh = Math.max(1, Math.round(h * scaleY));
-          const off = document.createElement('canvas');
-          off.width = Math.max(1, Math.floor(sw / mz.block));
-          off.height = Math.max(1, Math.floor(sh / mz.block));
-          const octx = off.getContext('2d');
-          octx.drawImage(staticImage, sx, sy, sw, sh, 0, 0, off.width, off.height);
+          // 重繪很頻繁（每次滑鼠移動），只有位置、大小、格子或底圖改變時才重算縮小圖
+          const key = `${x},${y},${w},${h},${mz.block},${ow},${oh},${staticImage.src}`;
+          if (mz.cacheKey !== key) {
+            const sx = Math.max(0, Math.round(x * scaleX));
+            const sy = Math.max(0, Math.round(y * scaleY));
+            const sw = Math.max(1, Math.round(w * scaleX));
+            const sh = Math.max(1, Math.round(h * scaleY));
+            const off = document.createElement('canvas');
+            off.width = Math.max(1, Math.floor(sw / mz.block));
+            off.height = Math.max(1, Math.floor(sh / mz.block));
+            off.getContext('2d').drawImage(staticImage, sx, sy, sw, sh, 0, 0, off.width, off.height);
+            mz.cacheKey = key;
+            mz.cacheCanvas = off;
+          }
+          const off = mz.cacheCanvas;
           ctx.save();
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(off, 0, 0, off.width, off.height, x, y, w, h);
@@ -1605,8 +1612,10 @@ export function createSnapshotEditor() {
           });
           ctx.restore();
         }
-        const url = finalCanvas.toDataURL('image/jpeg');
-        pushGeneratedItem(url);
+        // 以 Blob URL 保存（base64 字串多佔約 1/3 記憶體），移除時釋放
+        finalCanvas.toBlob((blob) => {
+          if (blob) pushGeneratedItem(URL.createObjectURL(blob));
+        }, 'image/jpeg', 0.92);
       }
 
       /* ===== Preview ===== */

@@ -43,7 +43,7 @@ export function initializeVideoActions() {
     // TS → MP4 容器重封裝（不重新編碼）。編碼不支援時丟出帶 unsupported 標記的錯誤。
     // 不論成功與否都清掉 FFmpeg 虛擬檔案，避免大檔留在記憶體。
     async function remuxTsToMp4(file) {
-      const ffmpeg = services.ffmpeg.instance;
+      const ffmpeg = await services.ffmpeg.ready();
       const inName = 'input.ts';
       const outName = 'automp4.mp4';
       try {
@@ -99,6 +99,7 @@ export function initializeVideoActions() {
 
       try {
         if (isTS) {
+          if (!state.ffmpeg.isReady) fileInfo.textContent = `已選擇：${file.name}，等待 FFmpeg 載入完成後轉換格式…`;
           state.video.autoMp4Blob = await remuxTsToMp4(file);
           state.video.playableBlob = state.video.autoMp4Blob;
           state.video.playableName = 'input.mp4';
@@ -141,14 +142,15 @@ export function initializeVideoActions() {
         const outName = 'clip.mp4';
 
         log('開始快速剪輯（無轉碼）…', { start: s, end: e, inName, outName });
-        await services.ffmpeg.instance.writeFile(inName, await utils.fileToUint8Array(state.video.playableBlob));
+        const ffmpeg = await services.ffmpeg.ready();
+        await ffmpeg.writeFile(inName, await utils.fileToUint8Array(state.video.playableBlob));
 
         const ss = s.toFixed(2);
         const to = e.toFixed(2);
         // 精準（較慢）：-ss 在 -i 之後
-        await services.ffmpeg.instance.exec(['-i', inName, '-ss', ss, '-to', to, '-c', 'copy', outName]);
+        await ffmpeg.exec(['-i', inName, '-ss', ss, '-to', to, '-c', 'copy', outName]);
 
-        const data = await services.ffmpeg.instance.readFile(outName);
+        const data = await ffmpeg.readFile(outName);
         const blob = new Blob([data.buffer], { type: 'video/mp4' });
         const plate = getPlateFromInputs();
         const downloadName = plate
@@ -162,10 +164,11 @@ export function initializeVideoActions() {
         alert('剪輯失敗：' + (e?.message || e));
       } finally {
         // 清理暫存檔案
-        try { await services.ffmpeg.instance.deleteFile?.('clip.mp4'); } catch {}
+        // 只在 FFmpeg 已就緒時清理（載入失敗時 instance 為 null）
+        try { await services.ffmpeg.instance?.deleteFile?.('clip.mp4'); } catch {}
         try {
           const inName = state.video.playableName || 'input.mp4';
-          await services.ffmpeg.instance.deleteFile?.(inName);
+          await services.ffmpeg.instance?.deleteFile?.(inName);
         } catch {}
       }
     };
@@ -189,15 +192,16 @@ export function initializeVideoActions() {
           log('TS 自動轉檔完成，觸發下載', downloadName);
         } else {
           const inName = inferInputName(state.video.selectedFileRaw.name);
-          await services.ffmpeg.instance.writeFile(inName, await utils.fileToUint8Array(state.video.selectedFileRaw));
-          await services.ffmpeg.instance.exec(['-i', inName, '-movflags', 'faststart', 'output.mp4']);
-          const data = await services.ffmpeg.instance.readFile('output.mp4');
+          const ffmpeg = await services.ffmpeg.ready();
+          await ffmpeg.writeFile(inName, await utils.fileToUint8Array(state.video.selectedFileRaw));
+          await ffmpeg.exec(['-i', inName, '-movflags', 'faststart', 'output.mp4']);
+          const data = await ffmpeg.readFile('output.mp4');
           const blob = new Blob([data.buffer], { type: 'video/mp4' });
           triggerDownloadFromBlob(blob, downloadName);
           toast('已下載自動轉檔 MP4');
           log('完整轉檔完成並已觸發下載', downloadName);
-          try { await services.ffmpeg.instance.deleteFile?.(inName); } catch {}
-          try { await services.ffmpeg.instance.deleteFile?.('output.mp4'); } catch {}
+          try { await ffmpeg.deleteFile?.(inName); } catch {}
+          try { await ffmpeg.deleteFile?.('output.mp4'); } catch {}
         }
       } catch (e) {
         errlog('完整轉檔失敗：', e?.message || e);

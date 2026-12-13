@@ -34,9 +34,9 @@ globalThis.window = {
   ViolationHelper: {
     config: { ffmpeg: { remuxArgs: [] } },
     dom,
-    state: { video: {} },
+    state: { video: {}, ffmpeg: { isReady: true } },
     services: {
-      ffmpeg: { instance: ffmpegInstance },
+      ffmpeg: { instance: ffmpegInstance, ready: async () => ffmpegInstance },
       timeline: { resetClipUI() {} }
     },
     modules: { editorLite: {} },
@@ -64,7 +64,7 @@ globalThis.window = {
 
 const source = await readFile(new URL('../modules/app/video-actions.js', import.meta.url), 'utf8');
 assert.match(source, /export function initializeVideoActions\(\)/);
-assert.match(source, /services\.ffmpeg\.instance/);
+assert.match(source, /await services\.ffmpeg\.ready\(\)/);
 assert.match(source, /services\.timeline\.resetClipUI/);
 assert.match(source, /modules\.editorLite/);
 assert.match(source, /getPlateFromInputs/);

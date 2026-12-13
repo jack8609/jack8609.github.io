@@ -31,7 +31,7 @@ const startupCalls = [
   'initializeTimeline()',
   'if (isCollectModeRequested(window.location.search)) initializeDatasetCollector()',
   'await initializeFfmpegService()',
-  'await services.ffmpeg.start()',
+  'services.ffmpeg.start()',
   'modules.editorLite = createSnapshotEditor()',
   'initializeVideoActions()'
 ];
@@ -47,6 +47,8 @@ for (const call of startupCalls) {
   previousPosition = position;
 }
 assert.doesNotMatch(bootstrapSource, /window\.App|window\.state/);
+// FFmpeg 在背景載入：選檔、預覽、縮圖不可等它
+assert.doesNotMatch(bootstrapSource, /await services\.ffmpeg\.start\(\)/);
 assert.match(indexSource, /<script type="module">\s*import \{ bootstrap \} from '\.\/modules\/app\/bootstrap\.js';\s*await bootstrap\(\);\s*<\/script>/);
 assert.match(indexSource, /<script>\s*\(function\(\)/);
 assert.doesNotMatch(indexSource, /violation_list\.js/);
