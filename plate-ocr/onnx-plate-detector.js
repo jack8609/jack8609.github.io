@@ -30,11 +30,13 @@ const OnnxPlateDetector = (() => {
     size: 640,
     padValue: 114,
     // 分數門檻、留白比例在 doc/PLATE_OCR_NOTES.md「自動偵測車牌」一節說明依據
-    threshold: 0.25,
+    threshold: 0.2,
     // 切塊：每塊佔畫面寬高的比例（2×2、互相重疊）；貼著區塊內側邊緣幾像素內的框視為被切到的半框
     tile: { w: 0.55, h: 0.56, edge: 4 },
     // 點選候選框後的裁切留白（車牌框寬高的倍數：左、上、右、下）：手動框相對偵測框的中位數
-    margin: { left: 0.13, top: 0.22, right: 0.11, bottom: 0.26 }
+    margin: { left: 0.13, top: 0.22, right: 0.11, bottom: 0.26 },
+    // 截圖上的車牌小圖用較貼緊的留白（使用者要求）；送去辨識的裁切仍用上面的 margin
+    previewMargin: { left: 0.05, top: 0.1, right: 0.05, bottom: 0.1 }
   };
 
   // Python 的 round() 是四捨六入五成雙；letterbox 的尺寸計算照它做，才能與 Python 版完全一致。
@@ -251,14 +253,17 @@ const OnnxPlateDetector = (() => {
 
   // 切 2×2 區塊再偵測，回傳與 base（通常是 detect 的結果）不重疊的新框，依分數由高到低。
   // isCancelled()（選用）在每塊之間檢查，回傳 true 就提早結束並回傳 []。
-  async function detectTiles(source, base = [], { threshold = CONFIG.threshold, isCancelled = () => false } = {}) {
+  // onTile(done, total)（選用）每做完一塊回報一次，供顯示進度；可回傳 Promise（例如讓瀏覽器先重繪）。
+  async function detectTiles(source, base = [], { threshold = CONFIG.threshold, isCancelled = () => false, onTile = null } = {}) {
     if (!session) await load();
     const { data, width, height } = await readRgba(source);
     const found = [];
-    for (const rect of tileRects(width, height)) {
+    const rects = tileRects(width, height);
+    for (const [i, rect] of rects.entries()) {
       if (isCancelled()) return [];
       const boxes = await runOnRgba(cropRgba(data, width, rect), rect.w, rect.h, threshold);
       found.push(...dropTileEdgeBoxes(boxes, rect, width, height));
+      await onTile?.(i + 1, rects.length);
     }
     return addNonOverlapping(base, found);
   }

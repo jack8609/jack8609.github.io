@@ -55,6 +55,15 @@
 }
 #shotPreview .plate-candidate.is-hover { border: 3px solid #00e5ff; background: rgba(0,229,255,.35); }
 #shotPreview .plate-candidate.is-chosen { border-style: solid; }
+/* 偵測進度：縮圖右上角的小標籤，不接收滑鼠事件，不影響手動框選與編輯 */
+#shotPreview #plateDetectStatus {
+  position: absolute; display: none; flex-direction: column; gap: 4px; pointer-events: none; z-index: 5;
+  padding: 5px 10px 6px; border-radius: 4px; background: rgba(0,0,0,.65);
+  font: 13px/1.4 sans-serif; color: #fff;
+}
+#shotPreview #plateDetectStatus .bar { display: block; width: 140px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+#shotPreview #plateDetectStatus .fill { display: block; height: 100%; width: 0; background: #00e5ff; transition: width .3s; }
+#shotPreview #plateDetectStatus.is-done .bar { display: none; }
 #shotPreview .plate-candidate-hint {
   position: absolute; left: 8px; top: 8px; padding: 4px 10px; border-radius: 4px;
   font: 13px/1.4 sans-serif; color: #fff; background: rgba(0,0,0,.65);

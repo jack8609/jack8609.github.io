@@ -159,22 +159,44 @@ export function initializeOcrIntegration() {
     }
   }
 
-  // 在整張縮圖中找出所有候選車牌（原圖像素），每個框附上 crop：加上留白後的裁切範圍
-  // （對齊手動裁切的習慣，見 OnnxPlateDetector.CONFIG.margin）。
+  // 在整張縮圖中找出所有候選車牌（原圖像素），每個框附上 crop：加上留白後、送去辨識的裁切範圍
+  // （對齊手動裁切的習慣，見 OnnxPlateDetector.CONFIG.margin），以及 previewCrop：截圖上車牌小圖用的較緊範圍。
   // 先偵測整張並以 onPartial(boxes) 回報，再切塊找遠處小車牌；最後回傳全部（整張的框物件不變，新框接在後面）。
   // isCancelled() 回傳 true（例如已換縮圖）就不做切塊。
+  // onProgress({ stage, done, total })：stage 為 'full'（偵測整張）或 'tiles'（切塊，done/total 塊），供顯示進度。
   // 一次只跑一張：同一個推論 session 不能同時執行，連續擷取縮圖時依序排隊。
   let detectQueue = Promise.resolve();
-  function detectPlates(image, { onPartial = null, isCancelled = () => false } = {}) {
+  // 推論在主執行緒上連續執行時瀏覽器沒機會重繪，進度與候選框會到最後才一起出現；
+  // 每個步驟之間讓出一次（等下一個畫面），進度和手動操作才跟得上。
+  const yieldToBrowser = () => new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(resolve, 0));
+    else setTimeout(resolve, 0);
+  });
+  function detectPlates(image, { onPartial = null, isCancelled = () => false, onProgress = null } = {}) {
     const run = detectQueue.then(async () => {
       await loadPlateOcrLibs();
       const width = image.naturalWidth || image.width;
       const height = image.naturalHeight || image.height;
-      const withCrop = (boxes) => boxes.map((box) => Object.assign(box, { crop: OnnxPlateDetector.cropRectWithMargin(box, width, height) }));
+      const { cropRectWithMargin, CONFIG } = OnnxPlateDetector;
+      const withCrop = (boxes) => boxes.map((box) => Object.assign(box, {
+        crop: cropRectWithMargin(box, width, height),
+        previewCrop: cropRectWithMargin(box, width, height, CONFIG.previewMargin)
+      }));
+      onProgress?.({ stage: 'full', done: 0, total: 1 });
+      await yieldToBrowser();
       const boxes = withCrop(await OnnxPlateDetector.detect(image));
       if (isCancelled()) return boxes;
       onPartial?.([...boxes]);
-      const added = withCrop(await OnnxPlateDetector.detectTiles(image, boxes, { isCancelled }));
+      onProgress?.({ stage: 'tiles', done: 0, total: OnnxPlateDetector.tileRects(width, height).length });
+      await yieldToBrowser();
+      const added = withCrop(await OnnxPlateDetector.detectTiles(image, boxes, {
+        isCancelled,
+        onTile: async (done, total) => {
+          if (isCancelled()) return;
+          onProgress?.({ stage: 'tiles', done, total });
+          await yieldToBrowser();
+        }
+      }));
       return [...boxes, ...added];
     });
     detectQueue = run.catch(() => {});

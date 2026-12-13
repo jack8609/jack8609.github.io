@@ -87,8 +87,8 @@ assert.deepEqual(letterboxParams(320, 320), { r: 2, newW: 640, newH: 640, dw: 0,
   assert.deepEqual(boxes.map((b) => b.score.toFixed(1)), ['0.9', '0.6']);
   assert.deepEqual([boxes[1].x1, boxes[1].y1, boxes[1].x2, boxes[1].y2], [400, 240, 560, 288]);
   assert.deepEqual([boxes[0].x1, boxes[0].y1, boxes[0].x2, boxes[0].y2], [2400, 1360, 2560, 1440]);
-  // 門檻可調；預設 0.25
-  assert.equal(CONFIG.threshold, 0.25);
+  // 門檻可調；預設 0.2
+  assert.equal(CONFIG.threshold, 0.2);
   assert.equal(parseDetections(out, [5, 7], lb, 2560, 1440, { threshold: 0.1 }).length, 3);
   // 沒有偵測到任何東西
   assert.deepEqual(parseDetections(new Float32Array(0), [0, 7], lb, 2560, 1440), []);
@@ -115,6 +115,8 @@ assert.deepEqual(letterboxParams(320, 320), { r: 2, newW: 640, newH: 640, dw: 0,
   const r = cropRectWithMargin(box, 2560, 1440);
   assert.equal(r.x, Math.round(1000 - CONFIG.margin.left * 100));
   assert.equal(r.y, Math.round(500 - CONFIG.margin.top * 30));
+  // 截圖小圖的留白每一邊都比辨識用的緊
+  for (const side of ['left', 'top', 'right', 'bottom']) assert.ok(CONFIG.previewMargin[side] < CONFIG.margin[side], side);
 }
 
 // ---- 切塊 -----------------------------------------------------------------------
