@@ -130,6 +130,9 @@ function imageSize(file) {
   });
 }
 
+// 目前使用的辨識引擎（runPipeline 介面相同）；開始評估時依網址參數決定
+let engine = null;
+
 async function evaluateSample(sample, index) {
   // 寬高設為 0：只有被 PlateOCR 實際畫過（cv.imshow 會設定尺寸）的階段才顯示
   const canvases = Object.fromEntries(STAGES.map(([key]) => [key, el('canvas', { width: 0, height: 0 })]));
@@ -146,7 +149,7 @@ async function evaluateSample(sample, index) {
   };
   const started = performance.now();
   try {
-    const result = await PlateOCR.runPipeline(sample.file, canvases);
+    const result = await engine.runPipeline(sample.file, canvases);
     const prediction = normalizePrediction(result);
     return {
       record: {
@@ -194,7 +197,7 @@ function renderResultRow(record, canvases, file) {
     .filter(([key]) => canvases[key].width > 0 && canvases[key].height > 0)
     .map(([key, title]) => el('figure', {}, [canvases[key], el('figcaption', { textContent: title })])));
   const detailContent = [stages];
-  if (record.rawText) detailContent.push(el('div', { className: 'muted', textContent: `Tesseract 原始輸出：${JSON.stringify(record.rawText)}` }));
+  if (record.rawText) detailContent.push(el('div', { className: 'muted', textContent: `引擎原始輸出：${JSON.stringify(record.rawText)}` }));
   if (record.mode) detailContent.push(el('div', { className: 'muted', textContent: `路徑：${record.mode}` }));
   const detail = el('tr', { className: 'detail-row', hidden: true }, [el('td', { colSpan: 10 }, detailContent)]);
   detail.dataset.exact = String(exact);
@@ -254,14 +257,36 @@ function renderSummary(summary) {
 
 runButton.addEventListener('click', async () => {
   if (running || !samples.length) return;
+  // 網址參數可切換辨識設定，方便比較新舊版本：
+  //   ?engine=onnx[&model=xs|s][&exclude=IO][&format=0]  改用 ONNX 引擎（OnnxPlateReader）；exclude 為解碼時排除的字元，format=0 關閉 7 碼 3 英 4 數限制
+  //   ?charseg=0                停用字元定位切割（情境 D），即舊流程
+  //   ?conf.charTargetHeight=32 覆寫任一 PlateOCR.CONF 參數（值以 JSON 解析）
+  const params = new URLSearchParams(location.search);
+  const engineName = params.get('engine') || 'tesseract';
+  if (engineName === 'onnx') {
+    if (typeof OnnxPlateReader === 'undefined' || typeof ort === 'undefined') {
+      setStatus('ONNX 引擎尚未載入（需要 onnxruntime/ 與 plate-ocr/models/）', 'bad');
+      return;
+    }
+    const model = params.get('model') || 'xs';
+    const exclude = params.get('exclude') || '';
+    const formatConstraint = params.get('format') !== '0';
+    try {
+      setStatus(`載入 ONNX 模型 ${model}…`);
+      await OnnxPlateReader.load({ baseUrl: new URL('../', location.href).href, model, exclude, formatConstraint });
+    } catch (error) {
+      setStatus(`ONNX 模型載入失敗：${error?.message || error}`, 'bad');
+      return;
+    }
+    engine = OnnxPlateReader;
+    const config = { engine: 'onnx', model, exclude, formatConstraint };
+    return runEvaluation(config, `ONNX 模型 ${model}${exclude ? `，排除 ${exclude}` : ''}，7 碼格式限制：${formatConstraint ? '開' : '關'}`);
+  }
   if (typeof PlateOCR === 'undefined') {
     setStatus('PlateOCR 尚未載入，請確認頁面是透過 HTTP 伺服器開啟', 'bad');
     return;
   }
-  // 網址參數可切換辨識設定，方便比較新舊版本：
-  //   ?charseg=0                停用字元定位切割（情境 D），即舊流程
-  //   ?conf.charTargetHeight=32 覆寫任一 PlateOCR.CONF 參數（值以 JSON 解析）
-  const params = new URLSearchParams(location.search);
+  engine = PlateOCR;
   const overrides = {};
   if (params.has('charseg')) overrides.charSegEnabled = params.get('charseg') !== '0';
   for (const [key, value] of params) {
@@ -271,7 +296,11 @@ runButton.addEventListener('click', async () => {
     try { overrides[name] = JSON.parse(value); } catch { overrides[name] = value; }
   }
   Object.assign(PlateOCR.CONF, overrides);
-  const config = { charSegEnabled: PlateOCR.CONF.charSegEnabled, overrides };
+  const config = { engine: 'tesseract', charSegEnabled: PlateOCR.CONF.charSegEnabled, overrides };
+  return runEvaluation(config, `字元定位切割：${config.charSegEnabled ? '開' : '關'}${Object.keys(overrides).length ? `，覆寫 ${JSON.stringify(overrides)}` : ''}`);
+});
+
+async function runEvaluation(config, configText) {
 
   running = true;
   runButton.disabled = true;
@@ -306,12 +335,12 @@ runButton.addEventListener('click', async () => {
   };
   window.__plateEvalReport = report;
   renderSummary(summary);
-  setStatus(`完成：${summary.total} 張，耗時 ${report.totalSeconds} 秒（字元定位切割：${config.charSegEnabled ? '開' : '關'}${Object.keys(overrides).length ? `，覆寫 ${JSON.stringify(overrides)}` : ''}）`, 'ok');
+  setStatus(`完成：${summary.total} 張，耗時 ${report.totalSeconds} 秒（${configText}）`, 'ok');
   running = false;
   runButton.disabled = false;
   folderInput.disabled = false;
   downloadButton.disabled = false;
-});
+}
 
 downloadButton.addEventListener('click', () => {
   if (!report) return;
