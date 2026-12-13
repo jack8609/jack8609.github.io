@@ -145,6 +145,8 @@ utils.fileToUint8Array(fileOrBlob);
 
 只有兩個以上模組需要的 helper 才加入 `utils`；單一模組使用的 helper 保持私有。
 
+違規編輯器的 `#ve-plate1`、`#ve-plate2`、`#ve-violation`、`#ve-date`、`#ve-hour`、`#ve-minute`、`#ve-road`、`#ve-output` 是 Chrome 擴充功能（獨立 repo `violation-helper-extension`）直接讀取的欄位，不得改名或移除；契約測試見 `tests/extension-source-contract.test.mjs`。
+
 車牌欄位與「自動辨識車牌」開關屬於違規編輯器：其他模組讀寫車牌只能透過 `modules.violationEditor`（`utils.getPlateFromInputs()` 也是轉呼叫它），是否自動辨識讀 `state.ocr.isAutoEnabled`，不得直接查 `#ve-*` 元素。
 
 ## 關鍵相容性條件

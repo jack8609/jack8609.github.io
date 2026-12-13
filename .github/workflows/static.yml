@@ -6,7 +6,6 @@ on:
   push:
     branches: ["main"]
     paths-ignore:
-      - 'extension/**'
       - 'README.md'
 
   # Allows you to run this workflow manually from the Actions tab
@@ -58,12 +57,11 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
       # 只上傳網站需要的檔案（不含 tests/、tools/、doc/、.github/）。
-      # extension/ 保留：其中的設定檔可能被直接以網址下載。
       - name: Stage site files
         run: |
           mkdir _site
           cp -r index.html coi-serviceworker.min.js violation-items.txt README.md \
-                css modules ffmpeg core onnxruntime plate-ocr dev extension _site/
+                css modules ffmpeg core onnxruntime plate-ocr dev _site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

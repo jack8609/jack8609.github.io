@@ -1,6 +1,6 @@
 # 專案體檢報告與整理計畫（2026-12-13）
 
-範圍：網站（`index.html`、`modules/app/`、`plate-ocr/`、`dev/`、`tools/`、`tests/`）與部署設定。瀏覽器插件（`extension/`）只做概略檢查，原因見「插件」一節。
+範圍：網站（`index.html`、`modules/app/`、`plate-ocr/`、`dev/`、`tools/`、`tests/`）與部署設定。瀏覽器插件（`extension/`）只做概略檢查，原因見「插件」一節（後已拆到獨立 repo）。
 
 每一項都標了位置，方便之後逐項處理；處理完就在項目前打勾並註明 commit。
 
@@ -55,12 +55,12 @@
 
 - **4 個測試失敗**（✅ 網站的 3 個已在 `fix/app-bugs` 套用 09a3804 修正：程式是刻意改的，過期的是測試）：`constants`、`timeline`、`utils`（main 上原本就壞，測試預期與程式不同步），以及插件的 `extension-schema`（欄位順序在 825bdea 調整過，測試沒更新）。`tools/validate-app-contracts.ps1` 遇到第一個失敗就停止，所以後面的測試實際上不會被跑到。
 - ✅ **沒有 CI 跑測試**（已加：Windows runner 跑全部 `tests/*.test.mjs`，通過才部署）：GitHub Actions 只負責部署。測試都是純 Node，加一個 `node tests/*.test.mjs` 的步驟就能在每次 push 時擋下回歸。
-- ✅ **部署上傳整個 repo**（已改為只上傳網站需要的檔案；`extension/` 保留，因其設定檔可能被直接下載）（原本 `path: '.'`），連 `tests/`、`tools/`、`doc/`、`extension/` 都放上 GitHub Pages。不會出錯，但沒有必要。
+- ✅ **部署上傳整個 repo**（已改為只上傳網站需要的檔案）（原本 `path: '.'`），連 `tests/`、`tools/`、`doc/`、`extension/` 都放上 GitHub Pages。不會出錯，但沒有必要。
 - **分支**：`feature/plate-dataset-collector` 有 5 個 commit 尚未 push；另有一個含真實車牌的備份分支，確認不需要後要刪除。
 
 ## 五、插件（`extension/`）
 
-插件結構清楚（`lib/` 是純函式，各有契約測試），這次沒有發現明顯的重複或死碼。它正在 `feature/six-cities-mapping` 分支上持續開發（尚未合併），**在這個分支上整理插件只會製造合併衝突**，所以建議等該分支合併後再體檢插件。唯一要做的是在那個分支修正 `extension-schema` 測試。
+✅ 2026-12-13 已拆到獨立的私人 repo `violation-helper-extension`（保留完整歷史），本 repo 移除 `extension/`，網站端以 `tests/extension-source-contract.test.mjs` 鎖住擴充功能讀取的 8 個欄位 id。插件的 schema 測試在插件分支上早已修好，拆分後 10 個測試全綠。
 
 ## 六、整理計畫
 
