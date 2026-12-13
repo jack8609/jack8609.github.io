@@ -100,8 +100,10 @@ py -m http.server 4173 --bind 127.0.0.1
 ### `services`
 
 ```js
-services.ocr.load();
+services.ocr.load();                      // 載入辨識與偵測引擎（勾選「自動辨識車牌」時）
 services.ocr.recognize(canvas);
+services.ocr.detect(image, { onPartial, isCancelled });  // 整張縮圖找候選車牌：[{ x1, y1, x2, y2, score, crop: { x, y, w, h } }]；
+                                          // 先以 onPartial 回報整張偵測，再切 2×2 區塊補遠處小車牌；依序排隊執行
 
 services.ffmpeg.start();                  // 開始載入，重複呼叫只載入一次，失敗不拋出（記在 state.ffmpeg.error）
 const ffmpeg = await services.ffmpeg.ready();  // 等載入完成並回傳實例；失敗時拋出
@@ -112,7 +114,7 @@ services.timeline.clampAndPreview(which);
 services.timeline.resetClipUI(duration);
 ```
 
-影片操作只能經由 `services.ffmpeg.ready()` 取得的實例操作虛擬檔案與執行命令。快照編輯器只可以呼叫 `services.ocr.recognize(canvas)`；除此之外，它只能透過下方「跨模組事件」對外通知，不得直接呼叫其他 service。
+影片操作只能經由 `services.ffmpeg.ready()` 取得的實例操作虛擬檔案與執行命令。快照編輯器只可以呼叫 `services.ocr.recognize(canvas)` 與 `services.ocr.detect(image)`；除此之外，它只能透過下方「跨模組事件」對外通知，不得直接呼叫其他 service。
 
 `services.datasetCollector` 只在 `?collect=1` 時存在，其他模組不得依賴它。
 
@@ -154,7 +156,9 @@ utils.fileToUint8Array(fileOrBlob);
 ### OCR
 
 - 辨識引擎為 `plate-ocr/onnx-plate-reader.js`（一般 script，宣告 `const OnnxPlateReader`），以 onnxruntime-web 執行 fast-plate-ocr 的 `cct-xs-v2` 模型，辨識「已裁切」的車牌。
-- 載入順序（`ocr-integration.js`）：依序執行 `config.ocrScripts`（`ort.wasm.min.js` → `onnx-plate-reader.js`），再以串流下載 `config.ocrAssets`（wasm 與模型，顯示進度），最後 `OnnxPlateReader.load({ baseUrl: document.baseURI, wasmBinary, modelData })`。引擎不會再自行下載這兩個檔案。
+- 載入順序（`ocr-integration.js`）：依序執行 `config.ocrScripts`（`ort.wasm.min.js` → `onnx-plate-reader.js` → `onnx-plate-detector.js`），再以串流下載 `config.ocrAssets`（wasm、辨識模型、偵測模型 `detectorModel`，顯示進度），最後 `OnnxPlateReader.load({ baseUrl, wasmBinary, modelData })` 與 `OnnxPlateDetector.load({ baseUrl, wasmBinary, modelData: detectorModel })`。引擎不會再自行下載這些檔案。已執行過的腳本以 URL 記在閉包，重試時跳過。
+- 偵測引擎 `plate-ocr/onnx-plate-detector.js`（一般 script，宣告 `const OnnxPlateDetector`）：open-image-models 的 YOLOv9 車牌偵測模型，在整張縮圖中找出所有車牌。前處理照 Python 原始碼（letterbox 640、補灰 114），契約測試見 `tests/onnx-plate-detector-contract.test.mjs`；門檻與留白的依據見 [PLATE_OCR_NOTES.md](PLATE_OCR_NOTES.md)。
+- 候選車牌（`snapshot-editor.js`）：擷取縮圖後若 `state.ocr.isAutoEnabled` 就呼叫 `services.ocr.detect`，以 DOM 元素（`#plateCandidateLayer`）疊在縮圖上，只在「選取車牌」工具顯示；整張偵測的候選先顯示，切塊找到的候選隨後接在後面編號（已顯示的候選不換位置、不改編號）；點一下候選即以其 `crop` 走 `confirmCropArea()`（同樣發出 `vh:plate-cropped` 並觸發辨識），拖曳照舊手動裁切。候選不得畫進任何 canvas（不會進入最終截圖或標註），換縮圖時清除並丟棄過期結果。
 - 載入後必須使用裸識別字，禁止 `window.OnnxPlateReader`（`const` 不會建立 `window` 屬性）：
 
 ```js

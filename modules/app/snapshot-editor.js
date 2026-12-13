@@ -126,6 +126,18 @@ export function createSnapshotEditor() {
       let overlayResizeObserver = null;
       let editSeq = 0;                   // 標註建立順序（撤銷時依此找出最後建立的）
 
+      // 自動偵測的候選車牌（只是提示：DOM 疊在縮圖上，不畫進 canvas，因此不會進入最終截圖）
+      let candidateLayer = null;
+      let plateCandidates = [];          // { x1, y1, x2, y2, score, crop:{x,y,w,h} }，縮圖原始像素
+      let hoverCandidate = null;
+      let chosenCandidate = null;
+      let autoPlateShapeId = null;       // 選定車牌時自動加上的紅框（重選時換掉）
+      let detectStatus = null;           // 偵測進度標籤（縮圖右上角，不接收滑鼠事件）
+      let detectStatusTimer = null;
+      let detectSeq = 0;                 // 換縮圖時遞增，丟棄過期的偵測結果
+      let candidateHintTimer = null;
+      const candidateMinHit = 24;        // 太小的框點擊範圍至少放大到這麼大（顯示像素）
+
       /* ===== Utilities ===== */
       function isPrimaryPointer(e) { return e.isPrimary !== false; }
       function getTextSize() { return (textSize?.value | 0) || 18; }
@@ -155,6 +167,7 @@ export function createSnapshotEditor() {
         if (toolSelect && toolSelect.value !== mode) toolSelect.value = mode;
         updateToolOptionsVisibility();
         drawingOverlay.style.cursor = (mode === 'text' && drawingOverlay)? 'text': 'crosshair';
+        renderCandidates();
       }
 
       function updateToolOptionsVisibility() {
@@ -244,7 +257,10 @@ export function createSnapshotEditor() {
         selectionBox = document.createElement('div'); selectionBox.id = 'selectionBox';
         drawingOverlay = document.createElement('canvas'); drawingOverlay.id = 'drawingOverlay';
 
-        staticImageContainer.append(staticImage, selectionBox, drawingOverlay);
+        candidateLayer = document.createElement('div'); candidateLayer.id = 'plateCandidateLayer';
+        detectStatus = document.createElement('div'); detectStatus.id = 'plateDetectStatus';
+        detectStatus.innerHTML = '<span class="text"></span><span class="bar"><span class="fill"></span></span>';
+        staticImageContainer.append(staticImage, selectionBox, drawingOverlay, candidateLayer, detectStatus);
         stage.appendChild(staticImageContainer);
         left.appendChild(stage);
 
@@ -296,6 +312,7 @@ export function createSnapshotEditor() {
           staticImage.src = snapshotURL;
           staticImage.style.display = 'block';
           setupDrawingOverlay();
+          requestPlateCandidates();
         }
 
         rebuildGeneratedList();
@@ -310,6 +327,7 @@ export function createSnapshotEditor() {
         snapshotURL = url || '';
         snapshotTime = time;
         if (!staticImage) return;
+        clearCandidates();
         staticImage.src = snapshotURL;
         staticImage.style.display = 'block';
 
@@ -319,6 +337,7 @@ export function createSnapshotEditor() {
           drawOverlayContent();
           restorePlatePreviewIfAny?.();
           applyDefaultToolForSnapshot();
+          requestPlateCandidates();
         };
 
         if (staticImage.complete) onImgReady();
@@ -529,6 +548,7 @@ export function createSnapshotEditor() {
             drawingOverlay.style.top  = `${rr.top  - bb.top}px`;
             remapDrawingsOnResize(rr.width, rr.height);
             drawOverlayContent();
+            renderCandidates();
           });
           overlayResizeObserver.observe(staticImageContainer);
         }
@@ -668,6 +688,7 @@ export function createSnapshotEditor() {
         const rect = staticImage.getBoundingClientRect();
         startX = Math.round(e.clientX - rect.left);
         startY = Math.round(e.clientY - rect.top);
+        currentX = startX; currentY = startY;
         selectionBox.style.display = 'block';
         selectionBox.style.left = `${startX}px`;
         selectionBox.style.top = `${startY}px`;
@@ -680,6 +701,10 @@ export function createSnapshotEditor() {
         if (!isPrimaryPointer(e) || toolMode !== 'plate') return;
         e.preventDefault(); e.stopPropagation();
         const rect = staticImage.getBoundingClientRect();
+        if (!isDrawing) {
+          setHoverCandidate(candidateAt(e.clientX - rect.left, e.clientY - rect.top));
+          return;
+        }
         currentX = Math.round(e.clientX - rect.left);
         currentY = Math.round(e.clientY - rect.top);
         const width = currentX - startX;
@@ -698,7 +723,20 @@ export function createSnapshotEditor() {
 
         const dx = Math.abs(currentX - startX);
         const dy = Math.abs(currentY - startY);
-        if (dx < dragThreshold && dy < dragThreshold) { setOverlayInteractive(true); return; }
+        if (dx < dragThreshold && dy < dragThreshold) {
+          // 點一下：命中候選車牌就用它（偵測框加留白）走同一個裁切流程
+          const hit = candidateAt(startX, startY);
+          if (hit) {
+            // 截圖上的小圖用較緊的 previewCrop，送去辨識的仍用 crop（留白較多，辨識率較好）
+            const { x, y, w, h } = hit.previewCrop || hit.crop;
+            chosenCandidate = hit;
+            finalCropCoords = { x1: x, y1: y, x2: x + w, y2: y + h };
+            confirmCropArea({ ocrRect: hit.crop, plateBox: hit });
+            return;
+          }
+          setOverlayInteractive(true);
+          return;
+        }
 
         // 以已擷取的縮圖為準（原始尺寸＝擷取當下的影片尺寸），不可讀即時影片畫面
         const displayW = staticImage.clientWidth;
@@ -716,19 +754,28 @@ export function createSnapshotEditor() {
           x2: Math.round(x2 * scaleX),
           y2: Math.round(y2 * scaleY)
         };
-        confirmCropArea();
+        confirmCropArea({ plateBox: { ...finalCropCoords } });
       }
 
-      function confirmCropArea() {
+      // 從凍結的縮圖裁切（原圖像素）：擷取後影片若繼續播放或拖動時間軸，videoEl 已是另一個畫面
+      function cropStaticImage({ x, y, w, h }) {
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(staticImage, x, y, w, h, 0, 0, w, h);
+        return c;
+      }
+
+      // finalCropCoords：截圖上車牌小圖的範圍。ocrRect（選用）：送去辨識的範圍，預設同上。
+      // plateBox（選用，原圖像素 x1/y1/x2/y2）：在縮圖上用紅框標出這個車牌。
+      function confirmCropArea({ ocrRect = null, plateBox = null } = {}) {
         const cropW = finalCropCoords.x2 - finalCropCoords.x1;
         const cropH = finalCropCoords.y2 - finalCropCoords.y1;
         if (cropW <= 0 || cropH <= 0) return;
 
-        const c = document.createElement('canvas'); c.width = cropW; c.height = cropH;
-        const ctx = c.getContext('2d');
         try {
-          // 從凍結的縮圖裁切：擷取後影片若繼續播放或拖動時間軸，videoEl 已是另一個畫面
-          ctx.drawImage(staticImage, finalCropCoords.x1, finalCropCoords.y1, cropW, cropH, 0, 0, cropW, cropH);
+          const c = cropStaticImage({ x: finalCropCoords.x1, y: finalCropCoords.y1, w: cropW, h: cropH });
+          const ocrCanvas = ocrRect ? cropStaticImage(ocrRect) : c;
+          const ocrCrop = ocrRect || { x: finalCropCoords.x1, y: finalCropCoords.y1, w: cropW, h: cropH };
+          if (plateBox) markChosenPlate(plateBox);
           plateImageInMemory = new Image();
           plateImageInMemory.src = c.toDataURL('image/jpeg');
 
@@ -748,8 +795,8 @@ export function createSnapshotEditor() {
           // 必須在觸發 OCR 之前發出，收集模式才能把後續的辨識結果對應到這張裁切。
           window.dispatchEvent?.(new CustomEvent('vh:plate-cropped', {
             detail: {
-              canvas: c,
-              crop: { x: finalCropCoords.x1, y: finalCropCoords.y1, w: cropW, h: cropH },
+              canvas: ocrCanvas,
+              crop: ocrCrop,
               // 以擷取的縮圖為準（擷取後影片可能已播放或跳轉）
               videoSize: [staticImage.naturalWidth, staticImage.naturalHeight],
               time: snapshotTime
@@ -758,11 +805,168 @@ export function createSnapshotEditor() {
 
           // 若使用者已勾選「自動辨識車牌」，裁切完成後立即觸發 PlateOCR 辨識並回填車牌欄位。
           if (state.ocr.isAutoEnabled && services.ocr?.recognize) {
-            services.ocr.recognize(c);
+            services.ocr.recognize(ocrCanvas);
           }
         } catch (e) {
           console.error('裁切失敗：', e);
         }
+      }
+
+      // 在選定的車牌外圍加一個紅框（與「紅框」工具畫的相同，可拖曳、可復原）。
+      // 重選車牌時換掉上一次自動加的框；框線畫在車牌外側，不蓋住字。
+      function markChosenPlate(box) {
+        drawnShapes = drawnShapes.filter((s) => s.id !== autoPlateShapeId);
+        const { sx, sy } = displayScale();
+        const thickness = Number(lineThicknessInput?.value || 5);
+        const pad = thickness / 2 + 1;
+        const x1 = box.x1 * sx - pad, y1 = box.y1 * sy - pad;
+        const x2 = box.x2 * sx + pad, y2 = box.y2 * sy + pad;
+        autoPlateShapeId = `shape_plate_${Date.now()}`;
+        drawnShapes.push({
+          id: autoPlateShapeId, type: 'rectangle', thickness,
+          startX: x1, startY: y1, endX: x2, endY: y2, angle: 0,
+          width: x2 - x1, height: y2 - y1, seq: ++editSeq
+        });
+        drawOverlayContent();
+      }
+
+      /* ===== Plate Candidates (auto detection) ===== */
+      function clearCandidates() {
+        detectSeq++;
+        plateCandidates = [];
+        hoverCandidate = null;
+        chosenCandidate = null;
+        clearTimeout(candidateHintTimer);
+        candidateLayer?.querySelectorAll('.plate-candidate-hint').forEach((el) => el.remove());
+        setDetectStatus(null);
+        renderCandidates();
+      }
+
+      async function requestPlateCandidates() {
+        clearCandidates();
+        if (!state.ocr.isAutoEnabled || !services.ocr?.detect) return;
+        const seq = detectSeq;
+        try {
+          await staticImage.decode?.();
+          if (seq !== detectSeq) return;
+          // 先顯示整張偵測的候選（編號由左到右），切塊找到的遠處小車牌隨後接在後面編號，
+          // 已顯示的候選不換位置也不改編號
+          const byX = (list) => [...list].sort((a, b) => a.x1 - b.x1);
+          // 進度：整張算 1 步、每個切塊各 1 步
+          setDetectStatus('偵測車牌中…', 0);
+          const found = await services.ocr.detect(staticImage, {
+            onPartial: (boxes) => {
+              if (seq !== detectSeq) return;
+              plateCandidates = byX(boxes);
+              renderCandidates();
+            },
+            onProgress: ({ stage, done, total }) => {
+              if (seq !== detectSeq) return;
+              if (stage === 'tiles') setDetectStatus(`補找遠處車牌 ${done}/${total}…`, (1 + done) / (1 + total));
+            },
+            isCancelled: () => seq !== detectSeq
+          });
+          if (seq !== detectSeq) return;  // 偵測期間已換縮圖
+          plateCandidates = [...plateCandidates, ...byX(found.filter((b) => !plateCandidates.includes(b)))];
+          renderCandidates();
+          if (found.length) setDetectStatus(`找到 ${found.length} 個車牌`, 1, { hideAfter: 2500 });
+          else {
+            setDetectStatus(null);
+            showCandidateHint('未偵測到車牌，請拖曳框選');
+          }
+        } catch (e) {
+          if (seq === detectSeq) {
+            console.error('車牌偵測失敗：', e);
+            setDetectStatus(null);
+          }
+        }
+      }
+
+      // 偵測進度標籤：text 為 null 時隱藏；fraction 0～1 為進度條長度。只是提示，不擋手動框選與編輯。
+      function setDetectStatus(text, fraction = 0, { hideAfter = 0 } = {}) {
+        if (!detectStatus) return;
+        clearTimeout(detectStatusTimer);
+        if (text == null) { detectStatus.style.display = 'none'; return; }
+        detectStatus.querySelector('.text').textContent = text;
+        detectStatus.querySelector('.fill').style.width = `${Math.round(fraction * 100)}%`;
+        detectStatus.classList.toggle('is-done', !!hideAfter);  // 最後的結果訊息不顯示進度條
+        // 對齊縮圖右上角（容器可能比縮圖寬）
+        detectStatus.style.top = `${staticImage.offsetTop + 8}px`;
+        detectStatus.style.right = `${staticImageContainer.clientWidth - (staticImage.offsetLeft + staticImage.clientWidth) + 8}px`;
+        detectStatus.style.display = 'flex';
+        if (hideAfter) detectStatusTimer = setTimeout(() => { detectStatus.style.display = 'none'; }, hideAfter);
+      }
+
+      function displayScale() {
+        return {
+          sx: staticImage.clientWidth / (staticImage.naturalWidth || 1),
+          sy: staticImage.clientHeight / (staticImage.naturalHeight || 1)
+        };
+      }
+
+      // 顯示座標（相對縮圖左上角）→ 命中的候選。先看框左上方的編號標籤（小框時比框好點），
+      // 再看框本身；框重疊時取分數高者。
+      function candidateAt(px, py) {
+        const { sx, sy } = displayScale();
+        // 標籤範圍對應 CSS .plate-candidate::before（left -2px、top -18px、高 16px），左右上下各放寬幾 px
+        for (const c of plateCandidates) {
+          const lx = c.x1 * sx - 2, ly = c.y1 * sy - 18;
+          const lw = 8 + 8 * String(plateCandidates.indexOf(c) + 1).length;
+          if (px >= lx - 4 && px <= lx + lw + 4 && py >= ly - 4 && py <= ly + 16 + 2) return c;
+        }
+        let best = null;
+        for (const c of plateCandidates) {
+          const cx = (c.x1 + c.x2) / 2 * sx, cy = (c.y1 + c.y2) / 2 * sy;
+          const hw = Math.max((c.x2 - c.x1) * sx, candidateMinHit) / 2;
+          const hh = Math.max((c.y2 - c.y1) * sy, candidateMinHit) / 2;
+          if (Math.abs(px - cx) <= hw && Math.abs(py - cy) <= hh && (!best || c.score > best.score)) best = c;
+        }
+        return best;
+      }
+
+      function setHoverCandidate(c) {
+        if (c === hoverCandidate) return;
+        hoverCandidate = c;
+        renderCandidates();
+      }
+
+      function showCandidateHint(text) {
+        if (!candidateLayer) return;
+        const hint = document.createElement('div');
+        hint.className = 'plate-candidate-hint';
+        hint.textContent = text;
+        candidateLayer.appendChild(hint);
+        candidateLayer.style.display = toolMode === 'plate' ? 'block' : 'none';
+        clearTimeout(candidateHintTimer);
+        candidateHintTimer = setTimeout(() => hint.remove(), 4000);
+      }
+
+      function renderCandidates() {
+        if (!candidateLayer) return;
+        candidateLayer.querySelectorAll('.plate-candidate').forEach((el) => el.remove());
+        const visible = toolMode === 'plate' && staticImage.style.display !== 'none';
+        const hasHint = !!candidateLayer.querySelector('.plate-candidate-hint');
+        candidateLayer.style.display = visible && (plateCandidates.length || hasHint) ? 'block' : 'none';
+        if (!visible || !plateCandidates.length) return;
+        const r = staticImage.getBoundingClientRect();
+        const base = staticImageContainer.getBoundingClientRect();
+        candidateLayer.style.left = `${r.left - base.left}px`;
+        candidateLayer.style.top = `${r.top - base.top}px`;
+        candidateLayer.style.width = `${r.width}px`;
+        candidateLayer.style.height = `${r.height}px`;
+        const { sx, sy } = displayScale();
+        plateCandidates.forEach((c, i) => {
+          const el = document.createElement('div');
+          el.className = 'plate-candidate'
+            + (c === hoverCandidate ? ' is-hover' : '')
+            + (c === chosenCandidate ? ' is-chosen' : '');
+          el.style.left = `${c.x1 * sx}px`;
+          el.style.top = `${c.y1 * sy}px`;
+          el.style.width = `${(c.x2 - c.x1) * sx}px`;
+          el.style.height = `${(c.y2 - c.y1) * sy}px`;
+          el.dataset.index = String(i + 1);
+          candidateLayer.appendChild(el);
+        });
       }
 
       function restorePlatePreviewIfAny() {

@@ -39,7 +39,8 @@ assert.deepEqual(helper.state, {
     autoMp4Blob: null,
     autoMp4Url: '',
     currentObjectURL: '',
-    lastSnapshotURL: null
+    lastSnapshotURL: null,
+    gpsRecords: null
   },
   ffmpeg: { ctor: null, instance: null, isReady: false, error: null },
   ocr: { libsPromise: null, isBusy: false, isAutoEnabled: false }

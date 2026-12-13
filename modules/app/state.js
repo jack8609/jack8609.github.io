@@ -39,7 +39,9 @@ export function getViolationHelper() {
         autoMp4Blob: null,
         autoMp4Url: '',
         currentObjectURL: '',
-        lastSnapshotURL: null
+        lastSnapshotURL: null,
+        // 原始 .TS 內嵌的每秒 GPS 紀錄（modules/app/dashcam-gps.js）；沒有或尚未解析完為 null
+        gpsRecords: null
       },
       ffmpeg: { ctor: null, instance: null, isReady: false, error: null },
       ocr: { libsPromise: null, isBusy: false, isAutoEnabled: false }

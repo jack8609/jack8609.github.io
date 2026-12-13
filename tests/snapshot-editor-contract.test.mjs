@@ -26,9 +26,10 @@ globalThis.document = {
 };
 
 const source = await readFile(new URL('../modules/app/snapshot-editor.js', import.meta.url), 'utf8');
+const cssSource = await readFile(new URL('../css/snapshot-editor.css', import.meta.url), 'utf8');
 assert.match(source, /export function createSnapshotEditor\(\)/);
 assert.match(source, /services\.ocr\?\.recognize/);
-assert.match(source, /services\.ocr\.recognize\(c\)/);
+assert.match(source, /services\.ocr\.recognize\(ocrCanvas\)/);
 assert.doesNotMatch(source, /PlateOCR\.runPipeline|window\.PlateOCR/);
 // 車牌優先命名 + 本機時間戳（不可再用 UTC 的 toISOString）
 assert.doesNotMatch(source, /toISOString/);
@@ -44,7 +45,8 @@ assert.equal(editorLite.isReady(), false);
 // 車牌裁切必須取自已擷取的縮圖，不可讀即時影片畫面（擷取後影片可能已播放或跳轉）
 assert.doesNotMatch(source, /drawImage\(videoEl/);
 assert.doesNotMatch(source, /videoEl\.videoWidth|videoEl\.videoHeight/);
-assert.match(source, /drawImage\(staticImage, finalCropCoords\.x1/);
+assert.match(source, /function cropStaticImage\(\{ x, y, w, h \}\) \{[\s\S]*?drawImage\(staticImage, x, y, w, h,/);
+assert.match(source, /cropStaticImage\(\{ x: finalCropCoords\.x1, y: finalCropCoords\.y1, w: cropW, h: cropH \}\)/);
 
 // 車牌裁切事件的時間與尺寸也以擷取的縮圖為準
 assert.match(source, /time: snapshotTime/);
@@ -52,6 +54,24 @@ assert.match(source, /videoSize: \[staticImage\.naturalWidth, staticImage\.natur
 
 // 是否自動辨識由 state 決定，不可直接查違規編輯器的 DOM
 assert.match(source, /state\.ocr\.isAutoEnabled/);
+// 自動偵測候選車牌：只在勾選自動辨識時偵測；點選候選＝截圖小圖用較緊的 previewCrop、
+// 辨識用加留白的 crop，走同一個 confirmCropArea，並在車牌外圍自動加紅框
+assert.match(source, /if \(!state\.ocr\.isAutoEnabled \|\| !services\.ocr\?\.detect\) return;/);
+assert.match(source, /services\.ocr\.detect\(staticImage, \{/);
+assert.match(source, /isCancelled: \(\) => seq !== detectSeq/);
+assert.match(source, /const \{ x, y, w, h \} = hit\.previewCrop \|\| hit\.crop;/);
+assert.match(source, /finalCropCoords = \{ x1: x, y1: y, x2: x \+ w, y2: y \+ h \};\s*confirmCropArea\(\{ ocrRect: hit\.crop, plateBox: hit \}\);/);
+assert.match(source, /if \(plateBox\) markChosenPlate\(plateBox\);/);
+// 偵測進度標籤：偵測時顯示、換縮圖時隱藏，且不接收滑鼠事件（不擋手動框選與編輯）
+assert.match(source, /onProgress: \(\{ stage, done, total \}\) => \{/);
+assert.match(source, /function clearCandidates\(\) \{[\s\S]*?setDetectStatus\(null\);/);
+assert.match(cssSource, /#plateDetectStatus \{[^}]*pointer-events: none/);
+// 重選車牌時換掉上一次自動加的紅框，且新框要有 seq（可被 Ctrl+Z 撤銷）
+assert.match(source, /drawnShapes = drawnShapes\.filter\(\(s\) => s\.id !== autoPlateShapeId\);/);
+assert.match(source, /id: autoPlateShapeId, type: 'rectangle'[\s\S]*?seq: \+\+editSeq/);
+// 候選只是 DOM 提示，不得畫進任何 canvas（最終截圖與標註圖層）
+assert.doesNotMatch(source, /plateCandidates[^\n]*ctx\.|ctx\.[^\n]*plateCandidates/);
+assert.match(source, /function loadSnapshot[\s\S]*?clearCandidates\(\);/);
 assert.doesNotMatch(source, /getElementById\('ve-/);
 
 // 換縮圖時不可重複建立 ResizeObserver

@@ -1,4 +1,5 @@
 import { initializeConfig } from './constants.js';
+import { parseDashcamGps, recordAtTime } from './dashcam-gps.js';
 import { initializeDatasetCollector, isCollectModeRequested } from './dataset-collector.js';
 import { initializeDisclaimer } from './disclaimer.js';
 import { initializeFfmpegService } from './ffmpeg-service.js';
@@ -26,6 +27,8 @@ export async function bootstrap() {
   if (isCollectModeRequested(window.location.search)) initializeDatasetCollector();
 
   const { dom, modules, services } = helper;
+  // 原始 .TS 內嵌的每秒 GPS（填違規日期時間用）
+  services.dashcamGps = { parse: parseDashcamGps, recordAtTime };
   if ('ResizeObserver' in window && dom.rail) {
     const resizeObserver = new ResizeObserver(() => {
       services.timeline.updateSelectionBar();

@@ -26,7 +26,7 @@ assert.match(snapshotSource, /new CustomEvent\('vh:plate-cropped'/);
 assert.match(ocrSource, /new CustomEvent\('vh:plate-ocr-result'/);
 // 裁切事件必須在觸發 OCR 之前發出
 assert.ok(
-  snapshotSource.indexOf("'vh:plate-cropped'") < snapshotSource.indexOf('services.ocr.recognize(c)'),
+  snapshotSource.indexOf("'vh:plate-cropped'") < snapshotSource.indexOf('services.ocr.recognize(ocrCanvas)'),
   'vh:plate-cropped must be dispatched before OCR is triggered'
 );
 
