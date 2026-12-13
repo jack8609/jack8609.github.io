@@ -64,6 +64,12 @@ globalThis.OnnxPlateReader = {
   }
 };
 
+globalThis.OnnxPlateDetector = {
+  isReady: () => true,
+  async detect() { return [{ x1: 100, y1: 50, x2: 200, y2: 80, score: 0.9 }]; },
+  cropRectWithMargin: (box) => ({ x: box.x1 - 10, y: box.y1 - 5, w: 120, h: 40 })
+};
+
 const source = await readFile(new URL('../modules/app/ocr-integration.js', import.meta.url), 'utf8');
 assert.match(source, /typeof OnnxPlateReader !== 'undefined'/);
 assert.match(source, /OnnxPlateReader\.runPipeline\(canvas\)/);
@@ -74,7 +80,7 @@ const { initializeOcrIntegration } = await import(moduleUrl);
 initializeOcrIntegration();
 
 const { services, state, config } = window.ViolationHelper;
-assert.deepEqual(Object.keys(services.ocr).sort(), ['load', 'recognize']);
+assert.deepEqual(Object.keys(services.ocr).sort(), ['detect', 'load', 'recognize']);
 assert.equal(config.ocrScripts.at(-1).url, './plate-ocr/onnx-plate-reader.js');
 await services.ocr.load();
 assert.equal(state.ocr.libsPromise, null);
@@ -112,5 +118,10 @@ await services.ocr.recognize(failingCanvas);
 assert.equal(calls.dispatched.detail.canvas, failingCanvas);
 assert.match(calls.dispatched.detail.error, /模擬辨識失敗/);
 assert.equal(state.ocr.isBusy, false);
+
+// 偵測：回傳框並附上加留白的裁切範圍
+const found = await services.ocr.detect({ naturalWidth: 640, naturalHeight: 360 });
+assert.equal(found.length, 1);
+assert.deepEqual(found[0].crop, { x: 90, y: 45, w: 120, h: 40 });
 
 console.log('ocr integration contract passed');

@@ -129,6 +129,25 @@ python -m venv .venv
 - 只有這 49 張整張畫面（13 台車），沒有保留組；以上數字都是開發組成績。之後收集新樣本時，`restore_fullframes.py` 可直接產生新的評估組。
 - 可能的後續（未做）：以 2～3 種留白各辨識一次再投票，可能救回「辨識對裁切範圍敏感」的那 2 張；需要新的保留組驗證，且每次點選多花約 40 ms。
 
+### 階段 3：UI（進行中）
+
+使用者拍板（2026-12-13）：
+- **樣式**：青色（#00e5ff）虛線框＋左上角編號（依由左到右）＋半透明青色色塊；滑鼠移上去變實線加粗、色塊加深。不用紅色，避免和使用者的紅框標註混淆。
+- **顯示與點選**：只在「選取車牌」工具時顯示。點一下候選框內（太小的框點擊範圍放大到至少 24px，重疊時取分數高者）＝選它；拖曳＝照舊手動拉框。選完自動切回紅框工具時候選隱藏，切回「選取車牌」會再出現。
+
+Claude 自行決定：
+- 偵測時機：擷取縮圖（`init` 預載與 `loadSnapshot`）且圖片載入完成後，若 `state.ocr.isAutoEnabled` 就自動偵測；沒勾選就不偵測、不下載偵測模型。不會自動選取（即使只有一個候選）：評估中常有其他車的車牌。
+- 偵測模型併入 `config.ocrScripts`／`config.ocrAssets`（`detectorModel`），與辨識引擎一起在勾選「自動辨識車牌」時下載，沿用同一個進度面板（總下載量約 18MB → 25.6MB）。已執行過的腳本以 URL 記在 `ocr-integration.js` 的閉包，重試時跳過。
+- `services.ocr.detect(image)`（已完成）：回傳依分數排序的框，每個附 `crop`（加留白的整數裁切範圍）；呼叫依序排隊，避免同一個 session 同時執行。快照編輯器不直接碰 `OnnxPlateDetector`。
+- 候選標記用 DOM 元素疊在縮圖上（不畫在 canvas），因此不會進入最終截圖，也不會與標註混在一起；換縮圖時立即清除，並以序號丟棄過期的偵測結果。
+- 偵測不到時在縮圖上顯示短暫提示「未偵測到車牌，請拖曳框選」。
+
+進度：
+- [x] `constants.js`、`ocr-integration.js`（`services.ocr.detect`）與契約測試
+- [ ] `snapshot-editor.js`：候選圖層（`staticImageContainer` 內）、`onSelectEnd` 的點擊命中→`finalCropCoords = crop`→`confirmCropArea()`、`onSelectMove` 未拖曳時做 hover、`setTool` 切換顯示、ResizeObserver 重新定位、`onSelectStart` 重設 `currentX/Y`
+- [ ] `css/snapshot-editor.css` 樣式；`doc/PROJECT_SPEC.md` 更新（`services.ocr.detect`、快照編輯器可呼叫 detect、載入順序加入偵測引擎）
+- [ ] chrome-devtools MCP 實測：多台車點選、偵測不到改手動拉框、換縮圖清除、最終截圖不含候選
+
 ## ONNX 引擎比較（2026-12-13）
 
 `plate-ocr/onnx-plate-reader.js`：以 onnxruntime-web 在瀏覽器執行 fast-plate-ocr 的全球車牌模型，介面與 `PlateOCR.runPipeline` 相同（回傳 `left`、`right`、`rawText`）。評估頁 `?engine=onnx[&model=xs|s][&exclude=IO][&format=0]`。

@@ -81,8 +81,16 @@ export function initializeOcrIntegration() {
     });
   }
 
+  // 已執行過的引擎腳本：引擎以 const 宣告全域名稱，重複執行會出錯（例如下載失敗後重試時要跳過）
+  const executedScripts = new Set();
+
+  function enginesReady() {
+    return typeof OnnxPlateReader !== 'undefined' && OnnxPlateReader.isReady()
+      && typeof OnnxPlateDetector !== 'undefined' && OnnxPlateDetector.isReady();
+  }
+
   function loadPlateOcrLibs() {
-    if (typeof OnnxPlateReader !== 'undefined' && OnnxPlateReader.isReady()) return Promise.resolve();
+    if (enginesReady()) return Promise.resolve();
     if (state.ocr.libsPromise) return state.ocr.libsPromise;
     state.ocr.libsPromise = (async () => {
       try {
@@ -90,13 +98,12 @@ export function initializeOcrIntegration() {
         const totalSteps = config.ocrScripts.length + assetEntries.length;
         let step = 0;
         const stageLabelOf = (label) => `正在載入車牌辨識引擎 (${++step}/${totalSteps})：${label}`;
-        // 引擎以 const 宣告全域名稱，重複執行會出錯：上次已載入（例如後續下載失敗後重試）就跳過
-        const scriptsLoaded = typeof OnnxPlateReader !== 'undefined';
         for (const { url, label } of config.ocrScripts) {
           const stageLabel = stageLabelOf(label);
-          if (scriptsLoaded) continue;
+          if (executedScripts.has(url)) continue;
           updateOcrProgressPanel(stageLabel, 0, 0);
           await execScriptBlob(await fetchWithProgress(url, stageLabel, 'application/javascript'));
+          executedScripts.add(url);
         }
         // wasm 與模型由這裡下載（顯示進度），再以位元組交給引擎，引擎不會再自行下載
         const assets = {};
@@ -106,7 +113,9 @@ export function initializeOcrIntegration() {
           assets[key] = await (await fetchWithProgress(url, stageLabel, 'application/octet-stream')).arrayBuffer();
         }
         updateOcrProgressPanel('正在初始化車牌辨識引擎…', 0, 0);
-        await OnnxPlateReader.load({ baseUrl: document.baseURI, ...assets });
+        const { detectorModel, ...readerAssets } = assets;
+        await OnnxPlateReader.load({ baseUrl: document.baseURI, ...readerAssets });
+        await OnnxPlateDetector.load({ baseUrl: document.baseURI, wasmBinary: assets.wasmBinary, modelData: detectorModel });
         removeOcrProgressPanel();
         toast('車牌辨識引擎已就緒');
       } catch (error) {
@@ -150,5 +159,21 @@ export function initializeOcrIntegration() {
     }
   }
 
-  services.ocr = { load: loadPlateOcrLibs, recognize: triggerAutoPlateOCR };
+  // 在整張縮圖中找出所有候選車牌。回傳依分數排序的框（原圖像素），每個框附上
+  // crop：加上留白後的裁切範圍（對齊手動裁切的習慣，見 OnnxPlateDetector.CONFIG.margin）。
+  // 一次只跑一張：同一個推論 session 不能同時執行，連續擷取縮圖時依序排隊。
+  let detectQueue = Promise.resolve();
+  function detectPlates(image) {
+    const run = detectQueue.then(async () => {
+      await loadPlateOcrLibs();
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      const boxes = await OnnxPlateDetector.detect(image);
+      return boxes.map((box) => ({ ...box, crop: OnnxPlateDetector.cropRectWithMargin(box, width, height) }));
+    });
+    detectQueue = run.catch(() => {});
+    return run;
+  }
+
+  services.ocr = { load: loadPlateOcrLibs, recognize: triggerAutoPlateOCR, detect: detectPlates };
 }
