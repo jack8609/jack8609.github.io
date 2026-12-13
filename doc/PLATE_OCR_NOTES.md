@@ -28,6 +28,34 @@ node tools/plate-eval/compare.mjs old.json new.json
 
 評估頁網址參數：`?charseg=0` 為舊流程；`?conf.<參數>=<JSON 值>` 可覆寫任一 `PlateOCR.CONF`，例如 `?conf.charTargetHeight=32`、`?conf.charOcrMode="line"`。
 
+## 自動抽取樣本（2026-12-13 起）
+
+手動裁切太耗人力（幾十張就難以專心），改用離線工具從已知車牌的影片自動抽樣本。工具在 `tools/plate-dataset-auto/`，Python 虛擬環境放在 repo 的 `.venv/`（已列入 `.gitignore`）：
+
+```powershell
+python -m venv .venv
+.venv/Scripts/python -m pip install opencv-python-headless onnxruntime numpy open-image-models fast-plate-ocr
+.venv/Scripts/python tools/plate-dataset-auto/extract_plates.py --src <影片資料夾> --out <輸出資料夾> --margins <手動樣本資料夾>
+.venv/Scripts/python tools/plate-dataset-auto/review.py html --dir <輸出資料夾> --labels <要人工檢查的車>
+.venv/Scripts/python tools/plate-dataset-auto/review.py apply --dir <輸出資料夾> --rejected <rejected.txt>
+```
+
+- 答案取自資料夾名或檔名（`AAA-0000/` 或 `AAA_0000.mp4` 這類格式），無法解析的來源（例如一個資料夾裡有多台車）略過。
+- 偵測：open-image-models 的 YOLOv9 車牌偵測器（`yolo-v9-t-640`，約 7.5MB ONNX）。
+- 判斷哪個框是目標車：相鄰取樣格的框串成軌跡，軌跡中 fast-plate-ocr 有一次讀數與答案差 ≤1 碼（或兩次差 ≤2 碼），整條軌跡都收。這樣 OCR 讀錯或讀不到的難樣本也會進來。
+- 每台車依框的大小分層挑 20 張，讀對與讀錯交錯挑，同一來源相隔至少 0.4 秒。
+- 裁切留白：在手動樣本上跑偵測器，取得手動框相對車牌框的四邊留白分布，隨機套用並加 ±15% 抖動，模仿使用者手動框。
+
+決定與理由：
+
+- **venv 放 repo 內**：使用者希望專案相關的東西集中在同一資料夾，以 `.gitignore` 排除。
+- **這些 Python 工具只用來產生資料與評估**。替換辨識引擎時必須能在 GitHub Pages 的瀏覽器內執行（onnxruntime-web 等），成績以瀏覽器內實測為準。
+- **偏差**：自動樣本是靠 fast-plate-ocr「至少讀對過一次」挑出來的，用它比較 fast-plate-ocr 與其他引擎時會偏袒 fast-plate-ocr。比較引擎時以手動樣本為主，自動樣本分開列。另外自動樣本的框來自偵測器，比手動框更貼齊車牌，四角偵測可能比實際使用時容易。
+- **只收影片來源**：資料夾裡的 png/jpg 多是加過紅框標註、或貼了車牌放大圖的成品截圖，跟實際從原始畫面裁切不同（`--include-images` 可改回）。
+- **挑樣本的門檻**：框高 ≥ 30px，且不貼畫面邊緣。依據是第一批的人工檢查：保留組被剔除的 35 張中，框高 30px 以下的全被剔除，剔除者框高中位數 45px，保留者 81px。
+- **第一批結果（2026-12-13）**：抽出 249 張；剔除圖片來源 36 張、Claude 檢查開發組剔除 5 張（讀不出來或車牌被切掉）、使用者檢查保留組剔除 35 張。最後開發組 143 張（14 台車）、保留組 30 張（6 台車）。開發組框到的都是正確的車。
+- **保留組**：選從未進過樣本集的車。開發組的總覽圖由 Claude 檢查；保留組只由使用者用 `review.py html` 產生的網頁剔除錯誤樣本，Claude 不看保留組的個別圖片。
+
 ## 目前成績（2026-12-11）
 
 整串完全正確的張數，括號內為平均字元正確率。樣本為 13 台車、49 張使用者手動裁切的行車記錄器截圖，另加 10 張早期測試圖。
