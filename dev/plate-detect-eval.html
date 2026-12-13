@@ -23,7 +23,7 @@
     <h1>車牌偵測批次評估</h1>
     <p class="muted">選擇「整張畫面」資料夾（PNG ＋ <code>manifest.jsonl</code>，每筆含 <code>label</code> 與手動框 <code>crop</code>），
       對每張畫面執行車牌偵測，並比較「手動框＋辨識」與「偵測框加留白＋辨識」。只在本機瀏覽器內處理，不上傳任何檔案。
-      參數：<code>?threshold=0.1</code>（記錄框的最低分數）、<code>?margins=l,t,r,b;l,t,r,b</code>（要比較的留白組合）。
+      參數：<code>?threshold=0.1</code>（記錄框的最低分數）、<code>?margins=l,t,r,b;l,t,r,b</code>（要比較的留白組合）、<code>?tiles=1</code>（加上切塊偵測）。
       自動化見 <code>tools/plate-eval/run-detect-eval.mjs</code>。</p>
   </header>
   <section>

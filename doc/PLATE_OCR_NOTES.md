@@ -178,6 +178,13 @@ Claude 自行決定：
 - 耗時（Python CPU）：整張 53 ms、切塊另加 216 ms（約 4 倍）。瀏覽器單執行緒 wasm 整張約 440 ms，估計切塊另加約 1.8 秒。
 - 整串辨識正確數未量（需瀏覽器跑）；新增的 3 張目標中有 2 張手動框讀得對，預期約 +2。
 
+**採用（使用者決定：做，先顯示整張結果）**
+
+- 瀏覽器實測（headless Edge，`dev/plate-detect-eval.html?threshold=0.25&tiles=1`）：目標 49/49、每張 2.47 個候選，與 Python 一致；**整串正確 42/49**（只偵測整張時 40，手動框 44）；切塊每張另加約 1.74 秒。
+- 實作：`OnnxPlateDetector.detectTiles(source, base)`；`services.ocr.detect(image, { onPartial, isCancelled })` 先回報整張結果再補切塊；快照編輯器先顯示整張候選。
+- 自行決定：門檻改回 0.25（有切塊時與 0.1 找到的目標相同、候選較少）；切塊只補「與既有候選不重疊」的框，已顯示的候選不換位置，新候選接在後面編號；換縮圖時中止切塊。
+- UI 實測（本機 Chrome，非 headless）：使用者回報的那張畫面，約 1.1 秒先標出主車，約 4.6 秒補上另外 2 個遠處機車，原本的 1 號不變。
+
 ## ONNX 引擎比較（2026-12-13）
 
 `plate-ocr/onnx-plate-reader.js`：以 onnxruntime-web 在瀏覽器執行 fast-plate-ocr 的全球車牌模型，介面與 `PlateOCR.runPipeline` 相同（回傳 `left`、`right`、`rawText`）。評估頁 `?engine=onnx[&model=xs|s][&exclude=IO][&format=0]`。
