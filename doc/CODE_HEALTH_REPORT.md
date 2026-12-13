@@ -42,14 +42,14 @@
 
 | # | 位置 | 問題 |
 | --- | --- | --- |
-| D1 | [video-actions.js](../modules/app/video-actions.js) | 「寫入 → 執行 → 讀出 → 刪除」的 FFmpeg 流程重複 4 次；TS 轉封裝邏輯在選檔與完整轉檔各寫一次。可抽成一個 `runFfmpeg(輸入, 參數, 輸出)` |
+| ✅ D1 | [video-actions.js](../modules/app/video-actions.js) | 「寫入 → 執行 → 讀出 → 刪除」的 FFmpeg 流程重複 4 次；TS 轉封裝邏輯在選檔與完整轉檔各寫一次。可抽成一個 `runFfmpeg(輸入, 參數, 輸出)` |
 | ✅ D2 | [ocr-integration.js:129-141](../modules/app/ocr-integration.js#L129-L141)、[utils.js:68-73](../modules/app/utils.js#L68-L73)、[snapshot-editor.js:819](../modules/app/snapshot-editor.js#L819) | 跨模組直接用 `getElementById` 讀寫違規編輯器的欄位（`ve-plate1/2`、`ve-auto-ocr`），繞過規格書規定的公開 API；`state.ocr.isAutoEnabled` 已存在卻沒被使用。應改由 `modules.violationEditor` 提供 `getPlate()`／`setPlate()` |
 | ✅ D3 | 多處 | （已移除 `#out`、`.mp3` 分支；OCR 參數隨舊引擎移除；`isLogVisible` 改為實際使用；`isDisclaimerDismissed` 屬規格書的 state 契約，保留）沒有人讀的東西：`#out` 元素、`state.ui.isLogVisible`、`state.ui.isDisclaimerDismissed`（只寫不讀）、`CONF.edgeDilateKernelSize`／`edgeDilateIterations`／`approxPolyEpsilonRatio`（未使用）、`inferInputName` 的 `.mp3` 分支 |
 | ✅ D4 | [plate-ocr.js:82-84,612-700](../plate-ocr/plate-ocr.js#L655-L700) | 實驗證明較差的辨識模式（`group`、`char`、`linetyped`、`gray`）仍以開關形式保留。等辨識引擎定案後一併決定去留 |
-| D5 | [dev/plate-eval.html:48-55](../dev/plate-eval.html#L48-L55) | 辨識引擎的 script 清單與 `constants.js` 重複，必須手動同步 |
-| D6 | [index.html:26-603](../index.html#L26-L603)、[snapshot-editor.js:12-103](../modules/app/snapshot-editor.js#L12-L103) | 577 行 CSS 內嵌在 HTML；快照編輯器另外用 JS 注入 90 行 CSS，並有大量 `element.style.x = ...`。可抽成 `.css` 檔，瀏覽器也能快取 |
+| ✅ D5 | [dev/plate-eval.html:48-55]（換引擎後只剩 2 個 script，維持手動同步即可）(../dev/plate-eval.html#L48-L55) | 辨識引擎的 script 清單與 `constants.js` 重複，必須手動同步 |
+| ✅ D6 | [index.html:26-603](../index.html#L26-L603)、[snapshot-editor.js:12-103](../modules/app/snapshot-editor.js#L12-L103) | 577 行 CSS 內嵌在 HTML；快照編輯器另外用 JS 注入 90 行 CSS，並有大量 `element.style.x = ...`。可抽成 `.css` 檔，瀏覽器也能快取 |
 | ✅ D7 | [index.html:14-24](../index.html#L14-L24) | 警語的 storage key 與 30 天期限在內嵌 script 與 `constants.js`／`disclaimer.js` 各寫一份（內嵌 script 依規格必須保留，但可以註明對應關係） |
-| D8 | `video-actions.js`、`snapshot-editor.js` | 從舊檔搬過來時的縮排殘留（多縮 4 格）、命名不一致（`DownloadIndividually`）、日期補零 helper 在三個模組各寫一份 |
+| ✅ D8 | `video-actions.js`、`snapshot-editor.js`（已完成：video-actions 縮排、`DownloadIndividually` 改名。snapshot-editor 1500 行的縮排與多餘的 IIFE 包裝刻意保留：純空白的大量變更會讓 git blame 失去作用，等之後拆分這個檔案時一併處理） | 從舊檔搬過來時的縮排殘留（多縮 4 格）、命名不一致（`DownloadIndividually`）、日期補零 helper 在三個模組各寫一份 |
 
 ## 四、測試、部署與分支
 

@@ -33,98 +33,6 @@ export function createSnapshotEditor() {
     return suffix ? `${prefix}_${tsStr}_${suffix}.jpg` : `${prefix}_${tsStr}.jpg`;
   }
 
-    (function ensureEditorLiteStyles() {
-      const id = 'editorlite-styles';
-      const el = document.getElementById(id);
-      if (el) { return; }
-      const style = document.createElement('style');
-      style.id = id;
-      style.textContent = `
-        #shotPreview .editor-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) 340px;
-          grid-auto-rows: auto;
-          gap: 14px;
-          align-items: start;
-        }
-        #shotPreview .editor-left { display: flex; flex-direction: column; gap: 10px; }
-        #shotPreview .editor-header { display: flex; align-items: center; gap: 12px; }
-        #shotPreview .editor-header h3 { margin: 0; font-weight: 600; color: var(--fg); }
-        #shotPreview .tool-row { display: flex; gap: 8px; flex-wrap: wrap; }
-        #shotPreview .tool-row .btn {
-          padding: 8px 12px; border: 1px solid var(--border);
-          background: var(--panel); color: var(--fg);
-          border-radius: 6px; cursor: pointer; font-weight: 600;
-        }
-        #shotPreview .tool-row .btn:hover { background: var(--panel); }
-        #shotPreview .editor-stage {
-          position: relative;
-          background: var(--panel);
-          border: 1px solid var(--border);
-          border-radius: 8px;
-          padding: 10px;
-          min-height: clamp(120px, 40vw, 360px);
-        }
-        @media (orientation: portrait) {
-          #shotPreview .editor-stage {
-            min-height: 0;
-            padding-bottom: 8px;
-          }
-        }
-        #shotPreview #staticImageContainer { position: relative; }
-        #shotPreview #staticImage { max-width: 100%; height: auto; display: block; }
-        #shotPreview #drawingOverlay {
-          position: absolute; left: 0; top: 0;
-          display: none; pointer-events: auto;
-        }
-        #shotPreview #selectionBox {
-          position: absolute; border: 2px solid #e53935;
-          background: rgba(229,57,53,.12); display: none;
-          border-radius: 4px;
-        }
-        #shotPreview .plate-preview {
-          display: none; gap: 10px; align-items: center; padding: 8px;
-          border: 1px dashed var(--border); border-radius: 6px; background: var(--panel);
-        }
-        #shotPreview .plate-preview img { border: 2px solid #e53935; max-width: 150px; height: auto; }
-        #shotPreview .plate-preview .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        #shotPreview .plate-preview label { color: var(--fg); }
-        #shotPreview .editor-right {
-          border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--panel);
-          display: flex; flex-direction: column; gap: 8px;
-          max-height: 100%;
-        }
-        #shotPreview .editor-right h3 { margin: 0; font-weight: 600; color: var(--fg); }
-        #shotPreview #generatedImagesArea {
-          display: flex; flex-direction: column; gap: 12px;
-          overflow: auto; flex: 1;
-        }
-        #shotPreview .generated-image-card {
-          border: 1px solid var(--border); border-radius: 8px; padding: 8px;
-          background: var(--panel);
-        }
-        #shotPreview .generated-image-card .inner {
-          border: 1px solid var(--border); border-radius: 6px; padding: 6px; background: var(--panel);
-        }
-        #shotPreview .generated-image-card .header {
-          display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; color: var(--fg);
-        }
-        #shotPreview .generated-image-card .btn-row { display: flex; gap: 8px; }
-        #shotPreview .generated-image-card img { max-width: 100%; height: auto; cursor: pointer; border-radius: 4px; }
-        #shotPreview .generated-image-card .download-btn,
-        #shotPreview .generated-image-card .remove-btn {
-          padding: 6px 10px; border: 1px solid var(--border); background: var(--panel); color: var(--fg); border-radius: 6px;
-          white-space: nowrap;
-        }
-        #shotPreview .generated-image-card .download-btn:hover,
-        #shotPreview .generated-image-card .remove-btn:hover { background: var(--panel); }
-  
-        @media (max-width: 840px) {
-          #shotPreview .editor-grid { grid-template-columns: 1fr; }
-        }
-      `;
-      document.head.appendChild(style);
-    })();
 
     function isIOSMobile() {
       const ua = navigator.userAgent || '';
@@ -356,7 +264,7 @@ export function createSnapshotEditor() {
 
         const downloadAllBtn = document.createElement('button');
         downloadAllBtn.textContent = '全部下載'; downloadAllBtn.className = 'download-btn';
-        downloadAllBtn.style.whiteSpace = 'nowrap'; downloadAllBtn.onclick = DownloadIndividually;
+        downloadAllBtn.style.whiteSpace = 'nowrap'; downloadAllBtn.onclick = downloadAllGenerated;
         if (isIOSMobile()) downloadAllBtn.style.display = 'none';
 
         const btnGroup = document.createElement('div'); btnGroup.style.display = 'flex'; btnGroup.style.gap = '8px';
@@ -670,7 +578,7 @@ export function createSnapshotEditor() {
         if (generatedImagesArea) generatedImagesArea.innerHTML = '';
       }
 
-      function DownloadIndividually() {
+      function downloadAllGenerated() {
         if (!generatedItems.length) { alert('目前沒有可下載的截圖'); return; }
         generatedItems.forEach((item, idx) => {
           const fileName = buildSnapshotFileName(item.ts, idx + 1);

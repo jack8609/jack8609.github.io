@@ -262,6 +262,8 @@ if (typeof OnnxPlateReader !== 'undefined' && OnnxPlateReader.isReady()) {
 
 ```text
 index.html                 Page shell and single bootstrap script
+css/app.css                Page styles (moved out of index.html)
+css/snapshot-editor.css    EditorLite styles (previously injected by snapshot-editor.js)
 modules/app/               Application ESM modules
 modules/app/violation-items.txt
                            Baseline violation dropdown list (bundled with code)
