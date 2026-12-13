@@ -52,6 +52,13 @@ assert.match(source, /videoSize: \[staticImage\.naturalWidth, staticImage\.natur
 
 // 是否自動辨識由 state 決定，不可直接查違規編輯器的 DOM
 assert.match(source, /state\.ocr\.isAutoEnabled/);
+// 自動偵測候選車牌：只在勾選自動辨識時偵測；點選候選＝用它的加留白範圍走同一個 confirmCropArea
+assert.match(source, /if \(!state\.ocr\.isAutoEnabled \|\| !services\.ocr\?\.detect\) return;/);
+assert.match(source, /services\.ocr\.detect\(staticImage\)/);
+assert.match(source, /finalCropCoords = \{ x1: x, y1: y, x2: x \+ w, y2: y \+ h \};\s*confirmCropArea\(\);/);
+// 候選只是 DOM 提示，不得畫進任何 canvas（最終截圖與標註圖層）
+assert.doesNotMatch(source, /plateCandidates[^\n]*ctx\.|ctx\.[^\n]*plateCandidates/);
+assert.match(source, /function loadSnapshot[\s\S]*?clearCandidates\(\);/);
 assert.doesNotMatch(source, /getElementById\('ve-/);
 
 // 換縮圖時不可重複建立 ResizeObserver

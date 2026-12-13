@@ -144,8 +144,8 @@ Claude 自行決定：
 
 進度：
 - [x] `constants.js`、`ocr-integration.js`（`services.ocr.detect`）與契約測試
-- [ ] `snapshot-editor.js`：候選圖層（`staticImageContainer` 內）、`onSelectEnd` 的點擊命中→`finalCropCoords = crop`→`confirmCropArea()`、`onSelectMove` 未拖曳時做 hover、`setTool` 切換顯示、ResizeObserver 重新定位、`onSelectStart` 重設 `currentX/Y`
-- [ ] `css/snapshot-editor.css` 樣式；`doc/PROJECT_SPEC.md` 更新（`services.ocr.detect`、快照編輯器可呼叫 detect、載入順序加入偵測引擎）
+- [x] `snapshot-editor.js`（含契約測試）、`css/snapshot-editor.css`：候選圖層（`staticImageContainer` 內）、`onSelectEnd` 的點擊命中→`finalCropCoords = crop`→`confirmCropArea()`、`onSelectMove` 未拖曳時做 hover、`setTool` 切換顯示、ResizeObserver 重新定位、`onSelectStart` 重設 `currentX/Y`
+- [ ] `doc/PROJECT_SPEC.md` 更新（`services.ocr.detect`、快照編輯器可呼叫 detect、載入順序加入偵測引擎）
 - [ ] chrome-devtools MCP 實測：多台車點選、偵測不到改手動拉框、換縮圖清除、最終截圖不含候選
 
 ## ONNX 引擎比較（2026-12-13）
