@@ -18,24 +18,54 @@ export function initializeVideoActions() {
   };
 
   const buildOriginalBaseName = () => getBaseNameWithoutExt(state.video.selectedFileRaw?.name || '');
+
+  // TS 視訊編碼 → MP4 容器的 tag
+  const TS_CODEC_TAGS = { h264: 'avc1', avc: 'avc1', hevc: 'hvc1', h265: 'hvc1' };
+
     async function detectTsVideoCodec(ffmpeg, inName) {
-      return new Promise(async (resolve) => {
-        let videoCodec = null;
-        const handler = ({ message }) => {
-          // 典型行例如： "Video: hevc (Main) ..." / "Video: h264 (High) ..."
-          const m = typeof message === 'string' && message.match(/Video:\s*([a-zA-Z0-9_]+)/);
-          if (m) videoCodec = m[1].toLowerCase();
-        };
-        ffmpeg.on && ffmpeg.on('log', handler);
-        try {
-          // 輕探測。-hide_banner 只為少點雜訊；失敗也沒關係（我們只要 log）
-          await ffmpeg.exec(['-hide_banner', '-i', inName]).catch(() => {});
-        } finally {
-          // 簡單移除監聽（若你的 FFmpeg.on 無 off，可忽略）
-          // ffmpeg.off && ffmpeg.off('log', handler);
-          resolve(videoCodec); // 可能為 null（解析不到時）
+      let videoCodec = null;
+      const handler = ({ message }) => {
+        // 典型行例如： "Video: hevc (Main) ..." / "Video: h264 (High) ..."
+        const m = typeof message === 'string' && message.match(/Video:\s*([a-zA-Z0-9_]+)/);
+        if (m) videoCodec = m[1].toLowerCase();
+      };
+      ffmpeg.on?.('log', handler);
+      try {
+        // 輕探測。-hide_banner 只為少點雜訊；失敗也沒關係（只需要 log）
+        await ffmpeg.exec(['-hide_banner', '-i', inName]).catch(() => {});
+      } finally {
+        // 必須移除，否則每載入一支 TS 就多一個永久監聽器
+        ffmpeg.off?.('log', handler);
+      }
+      return videoCodec; // 可能為 null（解析不到時）
+    }
+
+    // TS → MP4 容器重封裝（不重新編碼）。編碼不支援時丟出帶 unsupported 標記的錯誤。
+    // 不論成功與否都清掉 FFmpeg 虛擬檔案，避免大檔留在記憶體。
+    async function remuxTsToMp4(file) {
+      const ffmpeg = services.ffmpeg.instance;
+      const inName = 'input.ts';
+      const outName = 'automp4.mp4';
+      try {
+        await ffmpeg.writeFile(inName, await fileToUint8Array(file));
+        const vCodec = await detectTsVideoCodec(ffmpeg, inName);
+        const tag = TS_CODEC_TAGS[vCodec];
+        if (!tag) {
+          const error = new Error(`不支援的 TS 格式：${vCodec || '未知'}`);
+          error.unsupported = true;
+          throw error;
         }
-      });
+        config.ffmpeg.remuxArgs[1] = inName;
+        config.ffmpeg.remuxArgs[5] = tag;
+        config.ffmpeg.remuxArgs[config.ffmpeg.remuxArgs.length - 1] = outName;
+        log('偵測到 TS，執行快速轉換容器為 MP4…', config.ffmpeg.remuxArgs);
+        await ffmpeg.exec(config.ffmpeg.remuxArgs);
+        const data = await ffmpeg.readFile(outName);
+        return new Blob([data.buffer], { type: 'video/mp4' });
+      } finally {
+        try { await ffmpeg.deleteFile?.(inName); } catch {}
+        try { await ffmpeg.deleteFile?.(outName); } catch {}
+      }
     }
 
     // ✅ 快照 URL 追蹤與釋放
@@ -44,15 +74,19 @@ export function initializeVideoActions() {
       // 清理快照 URL
       if (state.video.lastSnapshotURL) { URL.revokeObjectURL(state.video.lastSnapshotURL); state.video.lastSnapshotURL = null; }
 
-      revokeURL(state.video.currentObjectURL); state.video.currentObjectURL = '';
+      revokeURL(state.video.currentObjectURL);
       if (!(modules.editorLite?.isReady && modules.editorLite.isReady())) {
         shotPreviewBox.innerHTML = '<span class="hint">尚未擷取縮圖</span>';
       }
 
+      // 換檔時先清空上一支影片並停用按鈕：新檔載入失敗時，不可讓按鈕繼續處理上一支影片
+      Object.assign(state.video, {
+        selectedFileRaw: null, playableBlob: null, playableName: '',
+        autoMp4Blob: null, autoMp4Url: '', currentObjectURL: ''
+      });
+      setActionsEnabled(false);
+
       if (!file) {
-        state.video.selectedFileRaw = null; state.video.playableBlob = null; state.video.playableName = '';
-        state.video.autoMp4Blob = null; state.video.autoMp4Url = '';
-        setActionsEnabled(false);
         preview.removeAttribute('src'); preview.load();
         fileInfo.textContent = '請選擇影片（支援 .mp4 / .ts / .mov 等）';
         services.timeline.resetClipUI(0);
@@ -65,42 +99,16 @@ export function initializeVideoActions() {
 
       try {
         if (isTS) {
-          const inName = 'input.ts';
-          const outName = 'automp4.mp4';
-          await services.ffmpeg.instance.writeFile(inName, await utils.fileToUint8Array(file));
-          // 先探測 TS 視訊編碼
-          const vCodec = await detectTsVideoCodec(services.ffmpeg.instance, inName);
-          const tagMap = {
-            h264: 'avc1',
-            avc:  'avc1',
-            hevc: 'hvc1',
-            h265: 'hvc1'
-          };
-          const tag = tagMap[vCodec];
-          if (!tag) {
-            fileInfo.textContent = `不支援的 TS 格式：${vCodec || '未知'}`;
-            return;
-          }
-          config.ffmpeg.remuxArgs[1] = inName;
-          config.ffmpeg.remuxArgs[5] = tag;  // 套用正確的 tag
-          config.ffmpeg.remuxArgs[config.ffmpeg.remuxArgs.length - 1] = outName;
-          log('偵測到 TS，執行快速轉換容器為 MP4…', config.ffmpeg.remuxArgs);
-          await services.ffmpeg.instance.exec(config.ffmpeg.remuxArgs);
-          const data = await services.ffmpeg.instance.readFile(outName);
-          state.video.autoMp4Blob = new Blob([data.buffer], { type: 'video/mp4' });
+          state.video.autoMp4Blob = await remuxTsToMp4(file);
           state.video.playableBlob = state.video.autoMp4Blob;
           state.video.playableName = 'input.mp4';
           state.video.autoMp4Url = URL.createObjectURL(state.video.autoMp4Blob);
           state.video.currentObjectURL = state.video.autoMp4Url;
           fileInfo.textContent = `已選擇：${file.name}(${(file.size/1024/1024).toFixed(2)} MB) | 自動重封裝為 MP4`;
-          // 清理 FFmpeg 虛擬檔案
-          try { await services.ffmpeg.instance.deleteFile?.(inName); } catch {}
-          try { await services.ffmpeg.instance.deleteFile?.(outName); } catch {}
         } else {
-          // 原本邏輯：非 TS 直接預覽
+          // 非 TS 直接預覽
           state.video.playableBlob = file;
           state.video.playableName = inferInputName(file.name);
-          state.video.autoMp4Blob = null; state.video.autoMp4Url = '';
           state.video.currentObjectURL = URL.createObjectURL(file);
           fileInfo.textContent = `已選擇：${file.name}(${(file.size/1024/1024).toFixed(2)} MB)`;
         }
@@ -108,9 +116,14 @@ export function initializeVideoActions() {
         preview.load();
         setActionsEnabled(true);
       } catch (e) {
+        preview.removeAttribute('src'); preview.load();
+        services.timeline.resetClipUI(0);
+        if (e?.unsupported) {
+          fileInfo.textContent = e.message;
+          return;
+        }
         errlog('載入/轉檔失敗：', e?.message || e);
         alert('載入或自動轉檔失敗：' + (e?.message || e));
-        setActionsEnabled(false);
       }
     };
 
@@ -169,25 +182,11 @@ export function initializeVideoActions() {
         const downloadName = plate ? `${plate}.mp4` : `${buildOriginalBaseName()}_converted.mp4`;
 
         if (isTS) {
-          if (state.video.autoMp4Blob) {
-            triggerDownloadFromBlob(state.video.autoMp4Blob, downloadName);
-            toast('已下載自動轉檔 MP4');
-            log('TS 已自動轉檔完成，觸發下載', downloadName);
-            return;
-          }
-          const inName = 'input.ts';
-          const outName = 'automp4.mp4';
-          await services.ffmpeg.instance.writeFile(inName, await utils.fileToUint8Array(state.video.selectedFileRaw));
-          config.ffmpeg.remuxArgs[1] = inName;
-          config.ffmpeg.remuxArgs[config.ffmpeg.remuxArgs.length - 1] = outName;
-          await services.ffmpeg.instance.exec(config.ffmpeg.remuxArgs);
-          const data = await services.ffmpeg.instance.readFile(outName);
-          const blob = new Blob([data.buffer], { type: 'video/mp4' });
+          // 正常情況選檔時已轉好；沒有快取時重轉一次（會重新偵測編碼，不沿用上一次的 tag）
+          const blob = state.video.autoMp4Blob || await remuxTsToMp4(state.video.selectedFileRaw);
           triggerDownloadFromBlob(blob, downloadName);
           toast('已下載自動轉檔 MP4');
-          log('TS 重新自動轉檔後觸發下載', downloadName);
-          try { await services.ffmpeg.instance.deleteFile?.(inName); } catch {}
-          try { await services.ffmpeg.instance.deleteFile?.(outName); } catch {}
+          log('TS 自動轉檔完成，觸發下載', downloadName);
         } else {
           const inName = inferInputName(state.video.selectedFileRaw.name);
           await services.ffmpeg.instance.writeFile(inName, await utils.fileToUint8Array(state.video.selectedFileRaw));

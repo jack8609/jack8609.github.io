@@ -1,3 +1,27 @@
+// Ctrl/Cmd+Z 是否交給編輯器的「撤銷」處理：焦點在可輸入的欄位時要保留瀏覽器原生的復原，
+// Ctrl+Shift+Z（重做）與 Alt 組合也不攔截。
+export function shouldHandleUndoShortcut(event) {
+  if (!event || (event.key !== 'z' && event.key !== 'Z')) return false;
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;
+  const target = event.target;
+  if (!target) return true;
+  if (target.isContentEditable) return false;
+  const tag = String(target.tagName || '').toUpperCase();
+  return tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT';
+}
+
+// 從多個標註清單中找出最後建立的一個（依建立時的遞增序號 seq），回傳 { kind, index } 或 null。
+export function findLatestEdit(lists) {
+  let latest = null;
+  for (const [kind, items] of Object.entries(lists)) {
+    (items || []).forEach((item, index) => {
+      const seq = Number(item?.seq) || 0;
+      if (!latest || seq > latest.seq) latest = { kind, index, seq };
+    });
+  }
+  return latest && { kind: latest.kind, index: latest.index };
+}
+
 export function createSnapshotEditor() {
   const { services, utils } = window.ViolationHelper;
 
@@ -190,6 +214,8 @@ export function createSnapshotEditor() {
       let keybound = false;
       let previewLayer = null;
       let overlayEventsBound = false;
+      let overlayResizeObserver = null;
+      let editSeq = 0;                   // 標註建立順序（撤銷時依此找出最後建立的）
 
       /* ===== Utilities ===== */
       function isPrimaryPointer(e) { return e.isPrimary !== false; }
@@ -349,9 +375,9 @@ export function createSnapshotEditor() {
         if (!keybound) {
           keybound = true;
           window.addEventListener('keydown', (e) => {
-            const isZ = (e.key === 'z' || e.key === 'Z');
-            const withCmd = e.metaKey || e.ctrlKey;
-            if (withCmd && isZ) { e.preventDefault(); undoLastShape(); }
+            if (!shouldHandleUndoShortcut(e)) return;
+            e.preventDefault();
+            undoLastShape();
           });
         }
 
@@ -581,8 +607,9 @@ export function createSnapshotEditor() {
 
         drawOverlayContent();
 
-        if ('ResizeObserver' in window) {
-          const ro = new ResizeObserver(() => {
+        // 每次換縮圖都會呼叫本函式，監聽器只能建立一次，否則會累積
+        if ('ResizeObserver' in window && !overlayResizeObserver) {
+          overlayResizeObserver = new ResizeObserver(() => {
             const rr = staticImage.getBoundingClientRect();
             const bb = staticImageContainer.getBoundingClientRect();
             drawingOverlay.width = rr.width;
@@ -592,20 +619,19 @@ export function createSnapshotEditor() {
             remapDrawingsOnResize(rr.width, rr.height);
             drawOverlayContent();
           });
-          ro.observe(staticImageContainer);
+          overlayResizeObserver.observe(staticImageContainer);
         }
       }
 
       /* ===== Tool: Undo / Clear Edits ===== */
+      // 依建立順序撤銷：刪掉最後建立的標註（不論是框線、馬賽克或文字）
       function undoLastShape() {
-        if (textItems.length)     { textItems.pop(); drawOverlayContent(); return; }
-        if (mosaicItems.length)   { mosaicItems.pop(); drawOverlayContent(); return; }
-        if (drawnShapes.length)   {
-          const removed = drawnShapes.pop();
-          if (dragShape === removed) { dragShape = null; isShapeDragging = false; shapeDragOrig = null; }
-          drawOverlayContent();
-          return;
-        }
+        const lists = { shapes: drawnShapes, mosaics: mosaicItems, texts: textItems };
+        const latest = findLatestEdit(lists);
+        if (!latest) return;
+        const [removed] = lists[latest.kind].splice(latest.index, 1);
+        if (dragShape === removed) { dragShape = null; isShapeDragging = false; shapeDragOrig = null; }
+        drawOverlayContent();
       }
 
       function clearAllEdits() {
@@ -762,10 +788,11 @@ export function createSnapshotEditor() {
         const dy = Math.abs(currentY - startY);
         if (dx < dragThreshold && dy < dragThreshold) { setOverlayInteractive(true); return; }
 
+        // 以已擷取的縮圖為準（原始尺寸＝擷取當下的影片尺寸），不可讀即時影片畫面
         const displayW = staticImage.clientWidth;
         const displayH = staticImage.clientHeight;
-        const actualW = videoEl.videoWidth;
-        const actualH = videoEl.videoHeight;
+        const actualW = staticImage.naturalWidth;
+        const actualH = staticImage.naturalHeight;
         const scaleX = actualW / displayW;
         const scaleY = actualH / displayH;
         const x1 = Math.min(startX, currentX), y1 = Math.min(startY, currentY);
@@ -788,7 +815,8 @@ export function createSnapshotEditor() {
         const c = document.createElement('canvas'); c.width = cropW; c.height = cropH;
         const ctx = c.getContext('2d');
         try {
-          ctx.drawImage(videoEl, finalCropCoords.x1, finalCropCoords.y1, cropW, cropH, 0, 0, cropW, cropH);
+          // 從凍結的縮圖裁切：擷取後影片若繼續播放或拖動時間軸，videoEl 已是另一個畫面
+          ctx.drawImage(staticImage, finalCropCoords.x1, finalCropCoords.y1, cropW, cropH, 0, 0, cropW, cropH);
           plateImageInMemory = new Image();
           plateImageInMemory.src = c.toDataURL('image/jpeg');
 
@@ -968,7 +996,7 @@ export function createSnapshotEditor() {
         const valid = currentShape.type === 'arrow'
           ? Math.hypot(currentShape.endX - currentShape.startX, currentShape.endY - currentShape.startY) > dragThreshold
           : (currentShape.width > dragThreshold && currentShape.height > dragThreshold);
-        if (valid) drawnShapes.push(currentShape);
+        if (valid) drawnShapes.push({ ...currentShape, seq: ++editSeq });
         currentShape = null;
         drawOverlayContent();
       }
@@ -1431,7 +1459,7 @@ export function createSnapshotEditor() {
             return;
           }
           if (newText.length === 0) { editingTextId = null; return; }
-          textItems.push({ id: crypto.randomUUID(), x, y, text: newText, font, fill, align: seed.align || 'left', baseline: seed.baseline || 'alphabetic' });
+          textItems.push({ id: crypto.randomUUID(), x, y, text: newText, font, fill, align: seed.align || 'left', baseline: seed.baseline || 'alphabetic', seq: ++editSeq });
           editingTextId = null;
           drawOverlayContent();
         }
@@ -1480,7 +1508,7 @@ export function createSnapshotEditor() {
         if (!isMosaicDrawing || !mosaicCurrent) return;
         isMosaicDrawing = false;
         const { rect, block } = mosaicCurrent;
-        if (rect.w > 4 && rect.h > 4) mosaicItems.push({ id: crypto.randomUUID(), rect: { ...rect }, block });
+        if (rect.w > 4 && rect.h > 4) mosaicItems.push({ id: crypto.randomUUID(), rect: { ...rect }, block, seq: ++editSeq });
         mosaicCurrent = null;
         drawOverlayContent();
       }

@@ -1,5 +1,6 @@
 .vscode/
 *.js.map
+.chrome-mcp-profile/
 
 # Python 虛擬環境（車牌資料集工具）
 .venv/
