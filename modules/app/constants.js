@@ -17,6 +17,9 @@ export function initializeConfig() {
     modelData: { url: './plate-ocr/models/cct_xs_v2_global.onnx', label: '車牌辨識模型' },
     detectorModel: { url: './plate-ocr/models/yolo-v9-t-640-license-plates-end2end.onnx', label: '車牌偵測模型' }
   };
+  // 車牌偵測的背景執行緒與它要載入的腳本（相對網站根目錄）
+  config.detectorWorkerUrl = './plate-ocr/plate-detector-worker.js';
+  config.detectorWorkerScripts = ['./onnxruntime/ort.wasm.min.js', './plate-ocr/onnx-plate-detector.js'];
   config.ffmpeg = {
     coreURL: new URL('../../core/ffmpeg-core.js', import.meta.url).href,
     wasmURL: new URL('../../core/ffmpeg-core.wasm', import.meta.url).href,

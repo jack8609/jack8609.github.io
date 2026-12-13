@@ -83,6 +83,17 @@ assert.match(source, /typeof OnnxPlateReader !== 'undefined'/);
 assert.match(source, /OnnxPlateReader\.runPipeline\(canvas\)/);
 assert.doesNotMatch(source, /window\.OnnxPlateReader|PlateOCR\./);
 assert.doesNotMatch(source, /getElementById\('ve-/, '車牌欄位只能透過 modules.violationEditor 存取');
+// 偵測優先在背景執行緒跑：引擎載入後啟動 worker；worker 無法用或失敗時退回主執行緒；
+// 影像以 transfer 傳入；已取消（換縮圖）時通知 worker 停止
+assert.match(source, /startDetectorWorker\(assets\.wasmBinary, detectorModel\);/);
+assert.match(source, /const worker = await detectorWorker;\s*if \(worker\) \{\s*try \{\s*return await detectInWorker\(/);
+assert.match(source, /worker\.postMessage\(\{ type: 'detect', id, bitmap \}, \[bitmap\]\)/);
+assert.match(source, /worker\.postMessage\(\{ type: 'cancel', id \}\)/);
+const workerSource = await readFile(new URL('../plate-ocr/plate-detector-worker.js', import.meta.url), 'utf8');
+for (const type of ['ready', 'init-error', 'progress', 'partial', 'done', 'error']) {
+  assert.match(workerSource, new RegExp(`type: '${type}'`), `worker 必須回覆 ${type}`);
+}
+assert.match(workerSource, /isCancelled = \(\) => cancelled\.has\(id\)/);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const { initializeOcrIntegration } = await import(moduleUrl);
 initializeOcrIntegration();

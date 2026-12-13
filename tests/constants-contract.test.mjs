@@ -30,6 +30,10 @@ assert.deepEqual(config.ocrAssets, {
   modelData: { url: './plate-ocr/models/cct_xs_v2_global.onnx', label: '車牌辨識模型' },
   detectorModel: { url: './plate-ocr/models/yolo-v9-t-640-license-plates-end2end.onnx', label: '車牌偵測模型' }
 });
+// 偵測 worker 與它載入的腳本：必須是 ocrScripts 裡的同一份檔案
+assert.equal(config.detectorWorkerUrl, './plate-ocr/plate-detector-worker.js');
+assert.deepEqual(config.detectorWorkerScripts, ['./onnxruntime/ort.wasm.min.js', './plate-ocr/onnx-plate-detector.js']);
+for (const url of config.detectorWorkerScripts) assert.ok(config.ocrScripts.some((s) => s.url === url), url);
 assert.deepEqual(config.ffmpeg.remuxArgs, [
   '-i', 'inputfile', '-c', 'copy', '-tag:v', 'hvc1', '-bsf:a', 'aac_adtstoasc',
   '-movflags', '+faststart', 'automp4.mp4'
