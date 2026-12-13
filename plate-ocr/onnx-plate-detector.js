@@ -14,9 +14,12 @@
  * 用法：
  *   await OnnxPlateDetector.load({ baseUrl: '<repo 根目錄 URL>' });
  *   const boxes = await OnnxPlateDetector.detect(canvas);  // [{ x1, y1, x2, y2, score }]，原圖像素
+ *   // 遠處小車牌：整張縮到 640 後太小，再切 2×2 重疊區塊各偵測一次，只補回與既有框不重疊的新框
+ *   const more = await OnnxPlateDetector.detectTiles(canvas, boxes);
  * 呼叫端可先自行下載（例如為了顯示進度）再傳入：load({ wasmBinary, modelData })，兩者皆為 ArrayBuffer。
  *
- * 純函式（letterboxParams、letterboxToTensor、parseDetections、cropRectWithMargin）不依賴 ort，可在 Node 測試。
+ * 純函式（letterboxParams、letterboxToTensor、parseDetections、cropRectWithMargin、tileRects、
+ * dropTileEdgeBoxes、addNonOverlapping、cropRgba）不依賴 ort，可在 Node 測試。
  */
 const OnnxPlateDetector = (() => {
   'use strict';
@@ -27,7 +30,9 @@ const OnnxPlateDetector = (() => {
     size: 640,
     padValue: 114,
     // 分數門檻、留白比例在 doc/PLATE_OCR_NOTES.md「自動偵測車牌」一節說明依據
-    threshold: 0.1,
+    threshold: 0.25,
+    // 切塊：每塊佔畫面寬高的比例（2×2、互相重疊）；貼著區塊內側邊緣幾像素內的框視為被切到的半框
+    tile: { w: 0.55, h: 0.56, edge: 4 },
     // 點選候選框後的裁切留白（車牌框寬高的倍數：左、上、右、下）：手動框相對偵測框的中位數
     margin: { left: 0.13, top: 0.22, right: 0.11, bottom: 0.26 }
   };
@@ -137,6 +142,53 @@ const OnnxPlateDetector = (() => {
     return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
   }
 
+  // 2×2 重疊區塊（左上、右上、左下、右下），整數像素
+  function tileRects(srcW, srcH, tile = CONFIG.tile) {
+    const w = Math.round(srcW * tile.w), h = Math.round(srcH * tile.h);
+    const rects = [];
+    for (const y of [0, srcH - h]) for (const x of [0, srcW - w]) rects.push({ x, y, w, h });
+    return rects;
+  }
+
+  // 區塊內偵測到的框（區塊座標）→ 丟掉貼著區塊內側邊緣的半框（貼著畫面外緣的保留），換成原圖座標
+  function dropTileEdgeBoxes(boxes, rect, srcW, srcH, edge = CONFIG.tile.edge) {
+    const inner = { l: rect.x > 0, t: rect.y > 0, r: rect.x + rect.w < srcW, b: rect.y + rect.h < srcH };
+    return boxes
+      .filter((b) => !((inner.l && b.x1 < edge) || (inner.t && b.y1 < edge)
+        || (inner.r && b.x2 > rect.w - edge) || (inner.b && b.y2 > rect.h - edge)))
+      .map((b) => ({ ...b, x1: b.x1 + rect.x, y1: b.y1 + rect.y, x2: b.x2 + rect.x, y2: b.y2 + rect.y }));
+  }
+
+  // 把 extra 中與 base（及彼此）不重疊的框依分數加入：IoU > 0.3 或被包含 70% 以上視為同一個車牌。
+  // base 的物件原樣保留（畫面上已顯示的候選不會換位置），回傳新加入的框。
+  function addNonOverlapping(base, extra) {
+    const same = (a, b) => {
+      const iw = Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
+      const ih = Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+      const inter = iw * ih;
+      const sa = (a.x2 - a.x1) * (a.y2 - a.y1), sb = (b.x2 - b.x1) * (b.y2 - b.y1);
+      return inter / (sa + sb - inter) > 0.3 || inter / Math.min(sa, sb) > 0.7;
+    };
+    const kept = [...base];
+    const added = [];
+    for (const b of [...extra].sort((p, q) => q.score - p.score)) {
+      if (kept.some((k) => same(b, k))) continue;
+      kept.push(b);
+      added.push(b);
+    }
+    return added;
+  }
+
+  // 從 RGBA 原圖切出一塊（仍為 RGBA）
+  function cropRgba(rgba, srcW, rect) {
+    const out = new Uint8ClampedArray(rect.w * rect.h * 4);
+    for (let y = 0; y < rect.h; y++) {
+      const from = ((rect.y + y) * srcW + rect.x) * 4;
+      out.set(rgba.subarray(from, from + rect.w * 4), y * rect.w * 4);
+    }
+    return out;
+  }
+
   let session = null;
   let loadingPromise = null;
 
@@ -178,12 +230,7 @@ const OnnxPlateDetector = (() => {
     return { data, ...size };
   }
 
-  // source：Blob / File / ImageBitmap / HTMLCanvasElement / HTMLImageElement / ImageData。
-  // 回傳原圖像素座標的框（浮點數），依分數由高到低。
-  async function detect(source, { threshold = CONFIG.threshold } = {}) {
-    if (!session) await load();
-    const { data, width, height } = (typeof ImageData !== 'undefined' && source instanceof ImageData)
-      ? source : await toRgba(source);
+  async function runOnRgba(data, width, height, threshold) {
     const lb = letterboxToTensor(data, width, height);
     const tensor = new ort.Tensor('float32', lb.data, [1, 3, CONFIG.size, CONFIG.size]);
     const outputs = await session.run({ [session.inputNames[0]]: tensor });
@@ -191,7 +238,36 @@ const OnnxPlateDetector = (() => {
     return parseDetections(out.data, out.dims, lb, width, height, { threshold });
   }
 
+  const readRgba = async (source) => ((typeof ImageData !== 'undefined' && source instanceof ImageData)
+    ? source : toRgba(source));
+
+  // source：Blob / File / ImageBitmap / HTMLCanvasElement / HTMLImageElement / ImageData。
+  // 回傳原圖像素座標的框（浮點數），依分數由高到低。
+  async function detect(source, { threshold = CONFIG.threshold } = {}) {
+    if (!session) await load();
+    const { data, width, height } = await readRgba(source);
+    return runOnRgba(data, width, height, threshold);
+  }
+
+  // 切 2×2 區塊再偵測，回傳與 base（通常是 detect 的結果）不重疊的新框，依分數由高到低。
+  // isCancelled()（選用）在每塊之間檢查，回傳 true 就提早結束並回傳 []。
+  async function detectTiles(source, base = [], { threshold = CONFIG.threshold, isCancelled = () => false } = {}) {
+    if (!session) await load();
+    const { data, width, height } = await readRgba(source);
+    const found = [];
+    for (const rect of tileRects(width, height)) {
+      if (isCancelled()) return [];
+      const boxes = await runOnRgba(cropRgba(data, width, rect), rect.w, rect.h, threshold);
+      found.push(...dropTileEdgeBoxes(boxes, rect, width, height));
+    }
+    return addNonOverlapping(base, found);
+  }
+
   function isReady() { return !!session; }
 
-  return { CONFIG, MODEL_FILE, load, isReady, detect, letterboxParams, letterboxToTensor, parseDetections, cropRectWithMargin };
+  return {
+    CONFIG, MODEL_FILE, load, isReady, detect, detectTiles,
+    letterboxParams, letterboxToTensor, parseDetections, cropRectWithMargin,
+    tileRects, dropTileEdgeBoxes, addNonOverlapping, cropRgba
+  };
 })();

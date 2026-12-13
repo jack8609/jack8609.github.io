@@ -5,10 +5,12 @@ import { readFile } from 'node:fs/promises';
 // 因此可以直接取出純函式測試。
 const source = await readFile(new URL('../plate-ocr/onnx-plate-detector.js', import.meta.url), 'utf8');
 const detector = new Function(`${source}\nreturn OnnxPlateDetector;`)();
-const { CONFIG, letterboxParams, letterboxToTensor, parseDetections, cropRectWithMargin } = detector;
+const { CONFIG, letterboxParams, letterboxToTensor, parseDetections, cropRectWithMargin,
+  tileRects, dropTileEdgeBoxes, addNonOverlapping, cropRgba } = detector;
 
 assert.deepEqual(Object.keys(detector).sort(),
-  ['CONFIG', 'MODEL_FILE', 'cropRectWithMargin', 'detect', 'isReady', 'letterboxParams', 'letterboxToTensor', 'load', 'parseDetections']);
+  ['CONFIG', 'MODEL_FILE', 'addNonOverlapping', 'cropRectWithMargin', 'cropRgba', 'detect', 'detectTiles', 'dropTileEdgeBoxes',
+    'isReady', 'letterboxParams', 'letterboxToTensor', 'load', 'parseDetections', 'tileRects']);
 assert.doesNotMatch(source, /window\.ort|window\.OnnxPlateDetector/);
 assert.equal(detector.isReady(), false);
 assert.equal(detector.MODEL_FILE, 'plate-ocr/models/yolo-v9-t-640-license-plates-end2end.onnx');
@@ -85,9 +87,9 @@ assert.deepEqual(letterboxParams(320, 320), { r: 2, newW: 640, newH: 640, dw: 0,
   assert.deepEqual(boxes.map((b) => b.score.toFixed(1)), ['0.9', '0.6']);
   assert.deepEqual([boxes[1].x1, boxes[1].y1, boxes[1].x2, boxes[1].y2], [400, 240, 560, 288]);
   assert.deepEqual([boxes[0].x1, boxes[0].y1, boxes[0].x2, boxes[0].y2], [2400, 1360, 2560, 1440]);
-  // 預設門檻 0.1：低分框也是候選
-  assert.equal(CONFIG.threshold, 0.1);
-  assert.equal(parseDetections(out, [5, 7], lb, 2560, 1440).length, 3);
+  // 門檻可調；預設 0.25
+  assert.equal(CONFIG.threshold, 0.25);
+  assert.equal(parseDetections(out, [5, 7], lb, 2560, 1440, { threshold: 0.1 }).length, 3);
   // 沒有偵測到任何東西
   assert.deepEqual(parseDetections(new Float32Array(0), [0, 7], lb, 2560, 1440), []);
   // 形狀不符
@@ -113,6 +115,39 @@ assert.deepEqual(letterboxParams(320, 320), { r: 2, newW: 640, newH: 640, dw: 0,
   const r = cropRectWithMargin(box, 2560, 1440);
   assert.equal(r.x, Math.round(1000 - CONFIG.margin.left * 100));
   assert.equal(r.y, Math.round(500 - CONFIG.margin.top * 30));
+}
+
+// ---- 切塊 -----------------------------------------------------------------------
+{
+  const rects = tileRects(2560, 1440);
+  assert.deepEqual(rects, [
+    { x: 0, y: 0, w: 1408, h: 806 }, { x: 1152, y: 0, w: 1408, h: 806 },
+    { x: 0, y: 634, w: 1408, h: 806 }, { x: 1152, y: 634, w: 1408, h: 806 }
+  ]);
+  // 右下塊：左、上是區塊內側邊緣（貼邊的框丟掉），右、下是畫面外緣（保留）
+  const br = rects[3];
+  const kept = dropTileEdgeBoxes([
+    { x1: 1, y1: 100, x2: 50, y2: 130, score: 0.9 },      // 貼左側內緣 → 丟掉
+    { x1: 100, y1: 2, x2: 150, y2: 30, score: 0.9 },      // 貼上側內緣 → 丟掉
+    { x1: 1350, y1: 770, x2: 1408, y2: 806, score: 0.8 }, // 貼畫面右下外緣 → 保留
+    { x1: 500, y1: 300, x2: 560, y2: 330, score: 0.7 }    // 區塊中間 → 保留
+  ], br, 2560, 1440);
+  assert.deepEqual(kept.map((b) => [b.x1, b.y1, b.x2, b.y2]), [[2502, 1404, 2560, 1440], [1652, 934, 1712, 964]]);
+
+  // 只補回與既有框不重疊的新框，既有框物件不動
+  const base = [{ x1: 100, y1: 100, x2: 200, y2: 140, score: 0.9 }];
+  const added = addNonOverlapping(base, [
+    { x1: 105, y1: 102, x2: 198, y2: 139, score: 0.95 },  // 同一個車牌 → 不加
+    { x1: 120, y1: 110, x2: 160, y2: 130, score: 0.5 },   // 被既有框包含 → 不加
+    { x1: 800, y1: 500, x2: 860, y2: 530, score: 0.6 },   // 新車牌
+    { x1: 802, y1: 501, x2: 861, y2: 531, score: 0.4 }    // 兩塊重疊區都看到同一個 → 只留分數高的
+  ]);
+  assert.deepEqual(added.map((b) => b.score), [0.6]);
+  assert.equal(base.length, 1);
+
+  // cropRgba：3×2 圖切出右下 2×1
+  const rgba = new Uint8ClampedArray(3 * 2 * 4).map((_, i) => i);
+  assert.deepEqual([...cropRgba(rgba, 3, { x: 1, y: 1, w: 2, h: 1 })], [16, 17, 18, 19, 20, 21, 22, 23]);
 }
 
 console.log('onnx-plate-detector contract: ok');

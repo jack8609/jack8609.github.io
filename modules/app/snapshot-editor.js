@@ -815,9 +815,19 @@ export function createSnapshotEditor() {
         try {
           await staticImage.decode?.();
           if (seq !== detectSeq) return;
-          const found = await services.ocr.detect(staticImage);
+          // 先顯示整張偵測的候選（編號由左到右），切塊找到的遠處小車牌隨後接在後面編號，
+          // 已顯示的候選不換位置也不改編號
+          const byX = (list) => [...list].sort((a, b) => a.x1 - b.x1);
+          const found = await services.ocr.detect(staticImage, {
+            onPartial: (boxes) => {
+              if (seq !== detectSeq) return;
+              plateCandidates = byX(boxes);
+              renderCandidates();
+            },
+            isCancelled: () => seq !== detectSeq
+          });
           if (seq !== detectSeq) return;  // 偵測期間已換縮圖
-          plateCandidates = [...found].sort((a, b) => a.x1 - b.x1);  // 編號由左到右
+          plateCandidates = [...plateCandidates, ...byX(found.filter((b) => !plateCandidates.includes(b)))];
           renderCandidates();
           if (!found.length) showCandidateHint('未偵測到車牌，請拖曳框選');
         } catch (e) {

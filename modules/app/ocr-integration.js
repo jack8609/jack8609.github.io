@@ -159,17 +159,23 @@ export function initializeOcrIntegration() {
     }
   }
 
-  // 在整張縮圖中找出所有候選車牌。回傳依分數排序的框（原圖像素），每個框附上
-  // crop：加上留白後的裁切範圍（對齊手動裁切的習慣，見 OnnxPlateDetector.CONFIG.margin）。
+  // 在整張縮圖中找出所有候選車牌（原圖像素），每個框附上 crop：加上留白後的裁切範圍
+  // （對齊手動裁切的習慣，見 OnnxPlateDetector.CONFIG.margin）。
+  // 先偵測整張並以 onPartial(boxes) 回報，再切塊找遠處小車牌；最後回傳全部（整張的框物件不變，新框接在後面）。
+  // isCancelled() 回傳 true（例如已換縮圖）就不做切塊。
   // 一次只跑一張：同一個推論 session 不能同時執行，連續擷取縮圖時依序排隊。
   let detectQueue = Promise.resolve();
-  function detectPlates(image) {
+  function detectPlates(image, { onPartial = null, isCancelled = () => false } = {}) {
     const run = detectQueue.then(async () => {
       await loadPlateOcrLibs();
       const width = image.naturalWidth || image.width;
       const height = image.naturalHeight || image.height;
-      const boxes = await OnnxPlateDetector.detect(image);
-      return boxes.map((box) => ({ ...box, crop: OnnxPlateDetector.cropRectWithMargin(box, width, height) }));
+      const withCrop = (boxes) => boxes.map((box) => Object.assign(box, { crop: OnnxPlateDetector.cropRectWithMargin(box, width, height) }));
+      const boxes = withCrop(await OnnxPlateDetector.detect(image));
+      if (isCancelled()) return boxes;
+      onPartial?.([...boxes]);
+      const added = withCrop(await OnnxPlateDetector.detectTiles(image, boxes, { isCancelled }));
+      return [...boxes, ...added];
     });
     detectQueue = run.catch(() => {});
     return run;
