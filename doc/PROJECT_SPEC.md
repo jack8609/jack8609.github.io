@@ -120,6 +120,8 @@ services.timeline.resetClipUI(duration);
 
 ```js
 modules.violationEditor.init(root);
+modules.violationEditor.getPlate();            // 'ABC-1234'、只有一段時回傳該段、空白時 ''
+modules.violationEditor.setPlate(left, right); // 各段最多 4 碼、空字串的段落不動，回傳是否有填入
 
 modules.editorLite.init(host, { videoEl, snapshotURL, time });
 modules.editorLite.loadSnapshot(url, { time });
@@ -142,6 +144,8 @@ utils.fileToUint8Array(fileOrBlob);
 ```
 
 只有兩個以上模組需要的 helper 才加入 `utils`；單一模組使用的 helper 保持私有。
+
+車牌欄位與「自動辨識車牌」開關屬於違規編輯器：其他模組讀寫車牌只能透過 `modules.violationEditor`（`utils.getPlateFromInputs()` 也是轉呼叫它），是否自動辨識讀 `state.ocr.isAutoEnabled`，不得直接查 `#ve-*` 元素。
 
 ## 關鍵相容性條件
 

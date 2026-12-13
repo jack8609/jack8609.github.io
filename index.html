@@ -11,6 +11,9 @@
   <!-- 避免 favicon 404 -->
   <link rel="icon" href="data:," />
 
+  <!-- 在首次繪製前隱藏警語，避免閃一下；必須是一般 script，不能等 ESM 載入。
+       storage key 與 modules/app/constants.js 的 storageKeys.disclaimerAcceptedAt 相同，
+       30 天期限與 disclaimer.js 的保存邏輯對應，修改任一處時兩邊要一起改。 -->
   <script>
     (function() {
       var savedTime = localStorage.getItem('user_agreed_timestamp');
@@ -664,7 +667,6 @@
               <button id="btnDownloadFull" class="btn" disabled>下載完整轉檔</button>
               <button id="btnThumbnail" class="btn" disabled>擷取縮圖</button>
             </div>
-            <p id="out" class="hint"></p>
           </div>
         </div>
       </div>

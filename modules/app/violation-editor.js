@@ -291,6 +291,29 @@ export function initializeViolationEditor(root) {
     });
   }
 
+  // 其他模組讀寫車牌欄位只能透過 modules.violationEditor，不可直接查 DOM
+  function getPlate() {
+    const plate1 = ($('#ve-plate1').value || '').trim();
+    const plate2 = ($('#ve-plate2').value || '').trim();
+    if (plate1 && plate2) return `${plate1}-${plate2}`;
+    return plate1 || plate2 || '';
+  }
+
+  // 填入車牌（各段最多 4 碼，空字串的段落不動），並觸發 input 讓輸出句與清理規則生效。回傳是否有填入。
+  function setPlate(left, right) {
+    let filled = false;
+    for (const [selector, value] of [['#ve-plate1', left], ['#ve-plate2', right]]) {
+      if (!value) continue;
+      const element = $(selector);
+      element.value = String(value).slice(0, 4);
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      filled = true;
+    }
+    return filled;
+  }
+
+  Object.assign(modules.violationEditor, { getPlate, setPlate });
+
   buildTimeOptions();
   setDefaultDateTime();
   sanitizePlate($('#ve-plate1'));

@@ -23,7 +23,7 @@ export function findLatestEdit(lists) {
 }
 
 export function createSnapshotEditor() {
-  const { services, utils } = window.ViolationHelper;
+  const { services, state, utils } = window.ViolationHelper;
 
   // 車牌優先命名：無車牌則沿用 report 前綴；時間戳一律採本機時間
   function buildSnapshotFileName(ts, suffix) {
@@ -849,8 +849,7 @@ export function createSnapshotEditor() {
           }));
 
           // 若使用者已勾選「自動辨識車牌」，裁切完成後立即觸發 PlateOCR 辨識並回填車牌欄位。
-          const autoOcrEl = document.getElementById('ve-auto-ocr');
-          if (autoOcrEl && autoOcrEl.checked && services.ocr?.recognize) {
+          if (state.ocr.isAutoEnabled && services.ocr?.recognize) {
             services.ocr.recognize(c);
           }
         } catch (e) {

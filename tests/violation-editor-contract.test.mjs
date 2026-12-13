@@ -138,6 +138,18 @@ await initializeViolationEditor(root);
 assert.match(root.innerHTML, /id="city-select"/);
 assert.match(root.innerHTML, /id="ve-violation"/);
 assert.strictEqual(window.ViolationHelper.modules.violationEditor.init, initializeViolationEditor);
+{
+  const editor = window.ViolationHelper.modules.violationEditor;
+  const plate1 = elements.get('#ve-plate1'), plate2 = elements.get('#ve-plate2');
+  assert.equal(editor.getPlate(), '');
+  assert.equal(editor.setPlate('ABCDE', ''), true);
+  assert.equal(plate1.value, 'ABCD', '各段最多 4 碼');
+  assert.equal(editor.getPlate(), 'ABCD');
+  editor.setPlate('', '1234');
+  assert.equal(editor.getPlate(), 'ABCD-1234');
+  assert.equal(editor.setPlate('', ''), false);
+  plate1.value = ''; plate2.value = '';
+}
 assert.ok(fetchedUrls.some((url) => url.includes('/modules/app/violation-items.txt')), '應抓取跟隨程式碼位置的清單');
 assert.ok(fetchedUrls.some((url) => !url.includes('/modules/app/violation-items.txt')), '應抓取專案 root 位置的清單');
 

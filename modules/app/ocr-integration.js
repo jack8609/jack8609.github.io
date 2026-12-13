@@ -1,5 +1,5 @@
 export function initializeOcrIntegration() {
-  const { config, services, state, utils } = window.ViolationHelper;
+  const { config, modules, services, state, utils } = window.ViolationHelper;
   const { toast } = utils;
 
   function fmtBytes(bytes) {
@@ -138,19 +138,7 @@ export function initializeOcrIntegration() {
       await loadPlateOcrLibs();
       // 直接傳 canvas，不需先轉成 PNG
       const result = await OnnxPlateReader.runPipeline(canvas);
-      const plate1 = document.getElementById('ve-plate1');
-      const plate2 = document.getElementById('ve-plate2');
-      let filled = false;
-      if (result.left && plate1) {
-        plate1.value = result.left.slice(0, 4);
-        plate1.dispatchEvent(new Event('input', { bubbles: true }));
-        filled = true;
-      }
-      if (result.right && plate2) {
-        plate2.value = result.right.slice(0, 4);
-        plate2.dispatchEvent(new Event('input', { bubbles: true }));
-        filled = true;
-      }
+      const filled = !!modules.violationEditor?.setPlate?.(result.left, result.right);
       notifyOcrResult({ canvas, left: result.left || '', right: result.right || '', rawText: result.rawText || '' });
       toast(filled ? `車牌辨識完成：${result.left || ''}-${result.right || ''}（請核對）` : '車牌辨識結果空白，請手動輸入');
     } catch (error) {

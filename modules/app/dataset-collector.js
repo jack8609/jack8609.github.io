@@ -449,7 +449,7 @@ export function initializeDatasetCollector({ win = window, doc = document } = {}
       previewUrl: null,
       ocr: null,
       // 快照編輯器在勾選「自動辨識車牌」時才會觸發 OCR
-      ocrExpected: !!doc.getElementById('ve-auto-ocr')?.checked,
+      ocrExpected: !!state.ocr?.isAutoEnabled,
       ocrError: null,
       ocrSettled: null,
       resolveOcr: null,

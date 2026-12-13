@@ -1,5 +1,5 @@
 export function registerUtils() {
-  const { dom, services, utils } = window.ViolationHelper;
+  const { dom, modules, services, utils } = window.ViolationHelper;
   const {
     btnClip, btnDownloadFull, btnThumbnail, startRange, endRange, startLabel, endLabel
   } = dom;
@@ -60,17 +60,12 @@ export function registerUtils() {
     if (lower.endsWith('.ts')) return 'input.ts';
     if (lower.endsWith('.mov')) return 'input.mov';
     if (lower.endsWith('.mkv')) return 'input.mkv';
-    if (lower.endsWith('.mp3')) return 'input.mp3';
     return 'input.mp4';
   };
   const fileToUint8Array = async (fileOrBlob) => new Uint8Array(await fileOrBlob.arrayBuffer());
 
-  const getPlateFromInputs = () => {
-    const plate1 = (document.getElementById('ve-plate1')?.value || '').trim();
-    const plate2 = (document.getElementById('ve-plate2')?.value || '').trim();
-    if (plate1 && plate2) return `${plate1}-${plate2}`;
-    return plate1 || plate2 || '';
-  };
+  // 車牌欄位屬於違規編輯器；編輯器尚未建立時回傳空字串
+  const getPlateFromInputs = () => modules.violationEditor?.getPlate?.() || '';
 
   // 移除檔名非法字元（使用者上傳檔名可能含 / \ : * ? " < > |）
   const sanitizeFilenameComponent = (name) => (name || '').replace(/[\\/:*?"<>|]/g, '_');

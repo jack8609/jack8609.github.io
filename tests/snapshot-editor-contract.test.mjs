@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 globalThis.window = {
   ViolationHelper: {
     modules: {},
+    state: { ocr: { isAutoEnabled: false } },
     services: { ocr: { recognize: async () => {} } },
     utils: {
       getPlateFromInputs() { return ''; },
@@ -48,6 +49,10 @@ assert.match(source, /drawImage\(staticImage, finalCropCoords\.x1/);
 // 車牌裁切事件的時間與尺寸也以擷取的縮圖為準
 assert.match(source, /time: snapshotTime/);
 assert.match(source, /videoSize: \[staticImage\.naturalWidth, staticImage\.naturalHeight\]/);
+
+// 是否自動辨識由 state 決定，不可直接查違規編輯器的 DOM
+assert.match(source, /state\.ocr\.isAutoEnabled/);
+assert.doesNotMatch(source, /getElementById\('ve-/);
 
 // 換縮圖時不可重複建立 ResizeObserver
 assert.match(source, /!overlayResizeObserver/);

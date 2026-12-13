@@ -33,18 +33,26 @@ globalThis.window = {
     },
     state: { ocr: { libsPromise: null, isBusy: false, isAutoEnabled: false } },
     services: {},
+    modules: {
+      violationEditor: {
+        // 與 violation-editor.js 的 setPlate 相同規則：各段最多 4 碼、空段落不動
+        setPlate(left, right) {
+          let filled = false;
+          for (const [el, value] of [[plate1, left], [plate2, right]]) {
+            if (!value) continue;
+            el.value = value.slice(0, 4);
+            el.dispatchEvent({ type: 'input' });
+            filled = true;
+          }
+          return filled;
+        }
+      }
+    },
     utils: {
       toast(message) {
         calls.toasts.push(message);
       }
     }
-  }
-};
-globalThis.document = {
-  getElementById(id) {
-    if (id === 've-plate1') return plate1;
-    if (id === 've-plate2') return plate2;
-    return null;
   }
 };
 globalThis.OnnxPlateReader = {
@@ -60,6 +68,7 @@ const source = await readFile(new URL('../modules/app/ocr-integration.js', impor
 assert.match(source, /typeof OnnxPlateReader !== 'undefined'/);
 assert.match(source, /OnnxPlateReader\.runPipeline\(canvas\)/);
 assert.doesNotMatch(source, /window\.OnnxPlateReader|PlateOCR\./);
+assert.doesNotMatch(source, /getElementById\('ve-/, '車牌欄位只能透過 modules.violationEditor 存取');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const { initializeOcrIntegration } = await import(moduleUrl);
 initializeOcrIntegration();

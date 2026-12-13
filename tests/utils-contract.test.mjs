@@ -20,6 +20,7 @@ const dom = {
 globalThis.window = {
   ViolationHelper: {
     dom,
+    modules: {},
     state: {},
     services: {
       timeline: {
@@ -57,11 +58,6 @@ globalThis.requestAnimationFrame = (callback) => callback();
 globalThis.setTimeout = (callback) => callback();
 
 let plateInputs = { 've-plate1': '', 've-plate2': '' };
-globalThis.document = Object.assign(globalThis.document || {}, {
-  getElementById(id) {
-    return Object.prototype.hasOwnProperty.call(plateInputs, id) ? { value: plateInputs[id] } : null;
-  }
-});
 
 const source = await readFile(new NativeURL('../modules/app/utils.js', import.meta.url), 'utf8');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
@@ -96,12 +92,13 @@ assert.deepEqual(
   [1, 2, 3]
 );
 
-plateInputs = { 've-plate1': 'ABC', 've-plate2': '1234' };
-assert.equal(utils.getPlateFromInputs(), 'ABC-1234');
-plateInputs = { 've-plate1': 'ABC', 've-plate2': '' };
-assert.equal(utils.getPlateFromInputs(), 'ABC');
-plateInputs = { 've-plate1': '', 've-plate2': '' };
+// 車牌由違規編輯器提供；編輯器尚未建立時回傳空字串
 assert.equal(utils.getPlateFromInputs(), '');
+window.ViolationHelper.modules.violationEditor = { getPlate: () => 'ABC-1234' };
+assert.equal(utils.getPlateFromInputs(), 'ABC-1234');
+window.ViolationHelper.modules.violationEditor = { getPlate: () => '' };
+assert.equal(utils.getPlateFromInputs(), '');
+assert.doesNotMatch(source, /getElementById\('ve-plate/);
 
 assert.equal(utils.getBaseNameWithoutExt('MyVideo.mp4'), 'MyVideo');
 assert.equal(utils.getBaseNameWithoutExt('a/b:c*d?e.mov'), 'a_b_c_d_e');
