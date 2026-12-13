@@ -273,10 +273,10 @@ export function initializeVideoActions() {
         // 初始化或僅換底圖（避免重建 UI 造成狀態不同步）
         if (modules.editorLite?.isReady && modules.editorLite.isReady()) {
           // 已經初始化過僅換底圖
-          modules.editorLite.loadSnapshot(url);
+          modules.editorLite.loadSnapshot(url, { time: isFinite(t) ? t : null });
         } else {
           // 第一次初始化
-          modules.editorLite.init(shotPreviewBox, { videoEl: preview, snapshotURL: url });
+          modules.editorLite.init(shotPreviewBox, { videoEl: preview, snapshotURL: url, time: isFinite(t) ? t : null });
         }
       } catch (e) {
         shotPreviewBox.innerHTML = '<span class="hint">尚未擷取縮圖</span>';

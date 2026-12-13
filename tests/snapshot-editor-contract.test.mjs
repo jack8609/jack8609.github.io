@@ -45,6 +45,10 @@ assert.doesNotMatch(source, /drawImage\(videoEl/);
 assert.doesNotMatch(source, /videoEl\.videoWidth|videoEl\.videoHeight/);
 assert.match(source, /drawImage\(staticImage, finalCropCoords\.x1/);
 
+// 車牌裁切事件的時間與尺寸也以擷取的縮圖為準
+assert.match(source, /time: snapshotTime/);
+assert.match(source, /videoSize: \[staticImage\.naturalWidth, staticImage\.naturalHeight\]/);
+
 // 換縮圖時不可重複建立 ResizeObserver
 assert.match(source, /!overlayResizeObserver/);
 

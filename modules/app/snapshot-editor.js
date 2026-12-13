@@ -141,6 +141,7 @@ export function createSnapshotEditor() {
       let container = null;
       let videoEl = null;
       let snapshotURL = '';
+      let snapshotTime = null;           // 擷取縮圖當下的影片時間（秒），供車牌裁切事件使用
 
       let staticImageContainer = null;
       let staticImage = null;
@@ -265,10 +266,11 @@ export function createSnapshotEditor() {
       }
 
       /* ===== Public: init / loadSnapshot / isReady ===== */
-      function init(host, { videoEl: v, snapshotURL: url } = {}) {
+      function init(host, { videoEl: v, snapshotURL: url, time = null } = {}) {
         container = host;
         videoEl = v;
         snapshotURL = url || '';
+        snapshotTime = time;
         container.innerHTML = '';
 
         // Grid + left pane
@@ -395,9 +397,10 @@ export function createSnapshotEditor() {
         initialized = true;
       }
 
-      function loadSnapshot(url) {
+      function loadSnapshot(url, { time = null } = {}) {
         if (!container) return;
         snapshotURL = url || '';
+        snapshotTime = time;
         if (!staticImage) return;
         staticImage.src = snapshotURL;
         staticImage.style.display = 'block';
@@ -838,8 +841,9 @@ export function createSnapshotEditor() {
             detail: {
               canvas: c,
               crop: { x: finalCropCoords.x1, y: finalCropCoords.y1, w: cropW, h: cropH },
-              videoSize: [videoEl.videoWidth, videoEl.videoHeight],
-              time: videoEl.currentTime
+              // 以擷取的縮圖為準（擷取後影片可能已播放或跳轉）
+              videoSize: [staticImage.naturalWidth, staticImage.naturalHeight],
+              time: snapshotTime
             }
           }));
 

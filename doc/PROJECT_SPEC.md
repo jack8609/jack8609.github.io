@@ -121,8 +121,8 @@ services.timeline.resetClipUI(duration);
 ```js
 modules.violationEditor.init(root);
 
-modules.editorLite.init(host, { videoEl, snapshotURL });
-modules.editorLite.loadSnapshot(url);
+modules.editorLite.init(host, { videoEl, snapshotURL, time });
+modules.editorLite.loadSnapshot(url, { time });
 modules.editorLite.isReady();
 ```
 
@@ -187,7 +187,7 @@ if (typeof PlateOCR !== 'undefined') {
 
 | 事件 | 發出端 | `detail` | 時機 |
 | --- | --- | --- | --- |
-| `vh:plate-cropped` | `snapshot-editor.js` | `{ canvas, crop: { x, y, w, h }, videoSize: [w, h], time }`，座標為影片原始像素 | 「選取車牌」裁切完成，**必須在觸發 OCR 之前**發出 |
+| `vh:plate-cropped` | `snapshot-editor.js` | `{ canvas, crop: { x, y, w, h }, videoSize: [w, h], time }`，座標為影片原始像素；裁切、尺寸與時間都取自已擷取的縮圖（`time` 為擷取當下的影片秒數），不是即時影片畫面 | 「選取車牌」裁切完成，**必須在觸發 OCR 之前**發出 |
 | `vh:plate-ocr-result` | `ocr-integration.js` | 成功：`{ canvas, left, right, rawText }`；失敗或忙碌略過：`{ canvas, error }` | 每次 `services.ocr.recognize(canvas)` 結束都必須發出一次 |
 
 `canvas` 是同一個物件參照，接收端以它對應是哪一張裁切。
