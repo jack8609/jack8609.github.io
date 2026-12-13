@@ -312,7 +312,20 @@ export function initializeViolationEditor(root) {
     return filled;
   }
 
-  Object.assign(modules.violationEditor, { getPlate, setPlate });
+  // 填入違規日期與時間（數字），並觸發 change 讓輸出句更新。格式不合回傳 false。
+  function setDateTime({ year, month, day, hour, minute }) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const valid = [year, month, day, hour, minute].every(Number.isInteger)
+      && month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
+    if (!valid) return false;
+    $('#ve-date').value = `${year}-${pad(month)}-${pad(day)}`;
+    $('#ve-hour').value = pad(hour);
+    $('#ve-minute').value = pad(minute);
+    ['#ve-date', '#ve-hour', '#ve-minute'].forEach((selector) => $(selector).dispatchEvent(new Event('change', { bubbles: true })));
+    return true;
+  }
+
+  Object.assign(modules.violationEditor, { getPlate, setPlate, setDateTime });
 
   buildTimeOptions();
   setDefaultDateTime();

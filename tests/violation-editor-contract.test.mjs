@@ -149,6 +149,14 @@ assert.strictEqual(window.ViolationHelper.modules.violationEditor.init, initiali
   assert.equal(editor.getPlate(), 'ABCD-1234');
   assert.equal(editor.setPlate('', ''), false);
   plate1.value = ''; plate2.value = '';
+
+  // 填入違規日期時間（影片內嵌 GPS 用）：補零；格式不合不動欄位
+  const date = elements.get('#ve-date'), hour = elements.get('#ve-hour'), minute = elements.get('#ve-minute');
+  assert.equal(editor.setDateTime({ year: 2030, month: 1, day: 2, hour: 9, minute: 5 }), true);
+  assert.deepEqual([date.value, hour.value, minute.value], ['2030-01-02', '09', '05']);
+  assert.equal(editor.setDateTime({ year: 2030, month: 13, day: 2, hour: 9, minute: 5 }), false);
+  assert.equal(editor.setDateTime({ year: 2030, month: 1, day: 2, hour: 24, minute: 5 }), false);
+  assert.equal(date.value, '2030-01-02');
 }
 assert.ok(fetchedUrls.some((url) => url.includes('/modules/app/violation-items.txt')), '應抓取跟隨程式碼位置的清單');
 assert.ok(fetchedUrls.some((url) => !url.includes('/modules/app/violation-items.txt')), '應抓取專案 root 位置的清單');

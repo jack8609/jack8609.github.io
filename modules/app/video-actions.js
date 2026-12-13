@@ -90,7 +90,7 @@ export function initializeVideoActions() {
     // 換檔時先清空上一支影片並停用按鈕：新檔載入失敗時，不可讓按鈕繼續處理上一支影片
     Object.assign(state.video, {
       selectedFileRaw: null, playableBlob: null, playableName: '',
-      autoMp4Blob: null, autoMp4Url: '', currentObjectURL: ''
+      autoMp4Blob: null, autoMp4Url: '', currentObjectURL: '', gpsRecords: null
     });
     setActionsEnabled(false);
 
@@ -104,6 +104,17 @@ export function initializeVideoActions() {
     state.video.selectedFileRaw = file;
     const lower = (file.name || '').toLowerCase();
     const isTS = lower.endsWith('.ts');
+    // 原始 .TS 內嵌每秒 GPS：背景解析，不擋載入；解析完時若已換檔就丟掉
+    if (isTS && services.dashcamGps) {
+      file.arrayBuffer()
+        .then((buffer) => {
+          if (state.video.selectedFileRaw !== file) return;
+          const records = services.dashcamGps.parse(buffer);
+          state.video.gpsRecords = records.length ? records : null;
+          log('影片內嵌 GPS 紀錄', { count: records.length });
+        })
+        .catch((error) => errlog('讀取影片內嵌 GPS 失敗：', error?.message || error));
+    }
 
     try {
       if (isTS) {
@@ -259,7 +270,13 @@ export function initializeVideoActions() {
         img.decoding = 'async';
         shotPreviewBox.appendChild(img);
       }
-      toast(`已擷取縮圖（${ss}s）`);
+      // 原始 .TS 有內嵌 GPS 時，依擷取當下的秒數填入違規日期時間
+      const gpsRecord = services.dashcamGps?.recordAtTime(state.video.gpsRecords, t);
+      const dateFilled = !!gpsRecord && !!modules.violationEditor?.setDateTime?.(gpsRecord);
+      const pad = (n) => String(n).padStart(2, '0');
+      toast(dateFilled
+        ? `已擷取縮圖（${ss}s），已依影片 GPS 填入 ${gpsRecord.year}/${pad(gpsRecord.month)}/${pad(gpsRecord.day)} ${pad(gpsRecord.hour)}:${pad(gpsRecord.minute)}（請核對）`
+        : `已擷取縮圖（${ss}s）`);
       log('Canvas 擷取完成 ✅', { currentTime: ss, width: w, height: h });
 
       // 初始化或僅換底圖（避免重建 UI 造成狀態不同步）

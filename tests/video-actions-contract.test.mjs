@@ -70,6 +70,11 @@ assert.match(source, /modules\.editorLite/);
 assert.match(source, /getPlateFromInputs/);
 assert.match(source, /getBaseNameWithoutExt/);
 assert.doesNotMatch(source, /state\.ffmpeg\.instance/);
+// 原始 .TS：背景解析內嵌 GPS（換檔後的結果丟掉）；擷取縮圖時依當下秒數填違規日期時間
+assert.match(source, /if \(state\.video\.selectedFileRaw !== file\) return;\s*const records = services\.dashcamGps\.parse\(buffer\);/);
+assert.match(source, /services\.dashcamGps\?\.recordAtTime\(state\.video\.gpsRecords, t\)/);
+assert.match(source, /modules\.violationEditor\?\.setDateTime\?\.\(gpsRecord\)/);
+assert.match(source, /gpsRecords: null/);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const { initializeVideoActions } = await import(moduleUrl);
 initializeVideoActions();
