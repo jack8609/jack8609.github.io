@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>車牌辨識批次評估</title>
+  <style>
+    :root { --fg: #111827; --muted: #6b7280; --border: #d1d5db; --bg: #f6f7f9; --panel: #fff;
+            --ok: #15803d; --bad: #b91c1c; --warn: #b45309; --accent: #2563eb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px; font: 14px/1.5 system-ui, "Microsoft JhengHei", sans-serif;
+           color: var(--fg); background: var(--bg); }
+    main { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    h1 { font-size: 20px; margin: 0; }
+    h2 { font-size: 16px; margin: 0 0 8px; }
+    section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button { font: inherit; padding: 5px 14px; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.5; }
+    progress { width: 260px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .stat { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+    .stat .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .stat .label { color: var(--muted); font-size: 12px; }
+    .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { border-bottom: 1px solid var(--border); padding: 5px 8px; text-align: left; vertical-align: middle; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    #breakdown td { white-space: nowrap; }
+    td.num, th.num { text-align: right; }
+    .plate { font-family: ui-monospace, Consolas, monospace; font-size: 15px; letter-spacing: 0.04em; }
+    .plate .wrong { background: #fee2e2; color: var(--bad); font-weight: 700; }
+    .ok { color: var(--ok); font-weight: 600; }
+    .bad { color: var(--bad); font-weight: 600; }
+    .warn { color: var(--warn); }
+    .thumb { max-width: 160px; max-height: 70px; display: block; }
+    tr.detail-row td { background: #f9fafb; }
+    .stages { display: flex; gap: 10px; flex-wrap: wrap; }
+    .stages figure { margin: 0; font-size: 12px; color: var(--muted); }
+    .stages canvas { display: block; max-width: 260px; max-height: 120px; border: 1px solid var(--border); }
+    #results tbody tr.result-row { cursor: pointer; }
+    #results tbody tr.result-row:hover td { background: #eef2ff; }
+    .filters label { margin-right: 12px; }
+  </style>
+  <!-- 辨識引擎：與主頁相同的檔案與載入順序（見 modules/app/constants.js 的 ocrScripts） -->
+  <script src="../onnxruntime/ort.wasm.min.js"></script>
+  <script src="../plate-ocr/onnx-plate-reader.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>車牌辨識批次評估</h1>
+    <p class="muted">選擇樣本資料夾，對每張圖執行目前的車牌辨識引擎，並與正確答案比對。正確答案取自
+      <code>manifest.jsonl</code> 的 <code>label</code>，沒有 manifest 時取自檔名（例如 <code>ABC-1234_….png</code>、<code>123-abc.png</code>）。
+      所有處理都在本機瀏覽器內完成，不會上傳任何檔案。</p>
+  </header>
+
+  <section>
+    <div class="row">
+      <label>樣本資料夾：<input type="file" id="folder" webkitdirectory multiple></label>
+      <button type="button" id="run" disabled>開始評估</button>
+      <button type="button" id="download" disabled>下載結果 JSON</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <progress id="progress" value="0" max="1" hidden></progress>
+      <span id="status" class="muted">尚未選擇資料夾</span>
+    </div>
+  </section>
+
+  <section id="summary" hidden>
+    <h2>總覽</h2>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section id="breakdown" hidden>
+    <div class="tables">
+      <div><h2>依裁切寬度</h2><table id="by-width"></table></div>
+      <div><h2>依解碼方式</h2><table id="by-mode"></table></div>
+      <div><h2>最常見的錯字</h2><table id="confusions"></table></div>
+      <div><h2>依車牌</h2><table id="by-label"></table></div>
+    </div>
+  </section>
+
+  <section id="results-section" hidden>
+    <div class="row" style="justify-content: space-between">
+      <h2>逐張結果 <span class="muted">（點一列可展開處理流程）</span></h2>
+      <div class="filters muted">
+        <label><input type="radio" name="filter" value="all" checked> 全部</label>
+        <label><input type="radio" name="filter" value="wrong"> 只看錯誤</label>
+      </div>
+    </div>
+    <table id="results">
+      <thead><tr>
+        <th>#</th><th>裁切圖</th><th>正確</th><th>辨識</th><th class="num">字元正確率</th>
+        <th class="num">寬×高</th><th>解碼</th><th class="num" title="各字元信心中的最低者">最低信心</th><th class="num">耗時</th><th>檔名</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+<script type="module" src="./plate-eval.js"></script>
+</body>
+</html>

@@ -22,6 +22,7 @@ const ffmpegInstance = {
 };
 
 const downloads = [];
+const enabledCalls = [];
 let plateInputs = { 've-plate1': '', 've-plate2': '' };
 globalThis.document = {
   getElementById(id) {
@@ -33,9 +34,9 @@ globalThis.window = {
   ViolationHelper: {
     config: { ffmpeg: { remuxArgs: [] } },
     dom,
-    state: { video: {} },
+    state: { video: {}, ffmpeg: { isReady: true } },
     services: {
-      ffmpeg: { instance: ffmpegInstance },
+      ffmpeg: { instance: ffmpegInstance, ready: async () => ffmpegInstance },
       timeline: { resetClipUI() {} }
     },
     modules: { editorLite: {} },
@@ -45,7 +46,7 @@ globalThis.window = {
       inferInputName: () => 'input.mp4',
       log() {},
       revokeURL() {},
-      setActionsEnabled() {},
+      setActionsEnabled(enabled) { enabledCalls.push(enabled); },
       toast() {},
       triggerDownloadFromBlob(_blob, filename) { downloads.push(filename); },
       getPlateFromInputs() {
@@ -63,7 +64,7 @@ globalThis.window = {
 
 const source = await readFile(new URL('../modules/app/video-actions.js', import.meta.url), 'utf8');
 assert.match(source, /export function initializeVideoActions\(\)/);
-assert.match(source, /services\.ffmpeg\.instance/);
+assert.match(source, /await services\.ffmpeg\.ready\(\)/);
 assert.match(source, /services\.timeline\.resetClipUI/);
 assert.match(source, /modules\.editorLite/);
 assert.match(source, /getPlateFromInputs/);
@@ -124,5 +125,57 @@ plateInputs = { 've-plate1': '', 've-plate2': '' };
 downloads.length = 0;
 await dom.btnDownloadFull.onclick();
 assert.deepEqual(downloads, ['clip_converted.mp4']);
+
+// ---- TS 轉封裝：編碼偵測、監聽器移除、虛擬檔案清理 ----
+const logHandlers = new Set();
+let probeCodecLine = null; // 探測時要讓 FFmpeg 吐出的 log 行，null 表示解析不到編碼
+ffmpegInstance.on = (event, handler) => { if (event === 'log') logHandlers.add(handler); };
+ffmpegInstance.off = (event, handler) => { if (event === 'log') logHandlers.delete(handler); };
+ffmpegInstance.exec = async (args) => {
+  ffmpegCalls.executed.push([...args]);
+  if (args.includes('-hide_banner') && probeCodecLine) logHandlers.forEach((h) => h({ message: probeCodecLine }));
+};
+enabledCalls.length = 0;
+Object.assign(dom.preview, { removeAttribute() {}, load() {} });
+dom.fileInfo.textContent = '';
+dom.shotPreviewBox.innerHTML = '';
+const remuxArgs = window.ViolationHelper.config.ffmpeg.remuxArgs;
+remuxArgs.splice(0, remuxArgs.length, '-i', 'inputfile', '-c', 'copy', '-tag:v', 'hvc1', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', 'automp4.mp4');
+
+// 上一支影片載入成功後，換成編碼不支援的 TS：必須清掉上一支影片的狀態並停用按鈕
+state.video.playableBlob = { previous: true };
+state.video.autoMp4Blob = { previous: true };
+ffmpegCalls.deleted.length = 0;
+probeCodecLine = null;
+dom.fileInput.files = [{ name: 'unsupported.ts', size: 1024, arrayBuffer: async () => new ArrayBuffer(1) }];
+await dom.fileInput.onchange();
+assert.equal(state.video.playableBlob, null);
+assert.equal(state.video.autoMp4Blob, null);
+assert.equal(enabledCalls.at(-1), false);
+assert.ok(!enabledCalls.includes(true));
+assert.match(dom.fileInfo.textContent, /不支援的 TS 格式/);
+assert.equal(logHandlers.size, 0, '偵測編碼的 log 監聽器必須移除');
+assert.ok(ffmpegCalls.deleted.includes('input.ts'), '不支援時也要刪掉 FFmpeg 虛擬檔案');
+
+// 支援的 TS（H.264）：tag 依偵測結果設定，按鈕啟用，監聽器移除
+probeCodecLine = '  Stream #0:0: Video: h264 (High) ...';
+ffmpegCalls.written.length = 0;
+dom.fileInput.files = [{ name: 'ok.ts', size: 1024, arrayBuffer: async () => new ArrayBuffer(1) }];
+await dom.fileInput.onchange();
+assert.equal(remuxArgs[5], 'avc1');
+assert.deepEqual(ffmpegCalls.written, ['input.ts'], 'TS 只寫入 FFmpeg 一次（探測與轉換共用）');
+assert.ok(state.video.autoMp4Blob instanceof Blob);
+assert.equal(enabledCalls.at(-1), true);
+assert.equal(logHandlers.size, 0);
+
+// 完整轉檔（TS，沒有快取）：重新偵測編碼，不沿用上一次的 tag
+remuxArgs[5] = 'avc1';
+probeCodecLine = '  Stream #0:0: Video: hevc (Main) ...';
+state.video.autoMp4Blob = null;
+state.video.selectedFileRaw = { name: 'again.ts', arrayBuffer: async () => new ArrayBuffer(1) };
+downloads.length = 0;
+await dom.btnDownloadFull.onclick();
+assert.equal(remuxArgs[5], 'hvc1');
+assert.deepEqual(downloads, ['again_converted.mp4']);
 
 console.log('video actions contract passed');

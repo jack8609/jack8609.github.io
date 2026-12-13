@@ -6,6 +6,7 @@ const bootstrapSource = await readFile(bootstrapPath, 'utf8');
 const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const imports = [
   "./constants.js",
+  "./dataset-collector.js",
   "./disclaimer.js",
   "./ffmpeg-service.js",
   "./logger.js",
@@ -28,8 +29,9 @@ const startupCalls = [
   'initializeOcrIntegration()',
   'initializeViolationEditor(helper.dom.violationEditorRoot)',
   'initializeTimeline()',
+  'if (isCollectModeRequested(window.location.search)) initializeDatasetCollector()',
   'await initializeFfmpegService()',
-  'await services.ffmpeg.start()',
+  'services.ffmpeg.start()',
   'modules.editorLite = createSnapshotEditor()',
   'initializeVideoActions()'
 ];
@@ -45,6 +47,8 @@ for (const call of startupCalls) {
   previousPosition = position;
 }
 assert.doesNotMatch(bootstrapSource, /window\.App|window\.state/);
+// FFmpeg 在背景載入：選檔、預覽、縮圖不可等它
+assert.doesNotMatch(bootstrapSource, /await services\.ffmpeg\.start\(\)/);
 assert.match(indexSource, /<script type="module">\s*import \{ bootstrap \} from '\.\/modules\/app\/bootstrap\.js';\s*await bootstrap\(\);\s*<\/script>/);
 assert.match(indexSource, /<script>\s*\(function\(\)/);
 assert.doesNotMatch(indexSource, /violation_list\.js/);

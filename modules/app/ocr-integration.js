@@ -1,5 +1,5 @@
 export function initializeOcrIntegration() {
-  const { config, services, state, utils } = window.ViolationHelper;
+  const { config, modules, services, state, utils } = window.ViolationHelper;
   const { toast } = utils;
 
   function fmtBytes(bytes) {
@@ -43,13 +43,13 @@ export function initializeOcrIntegration() {
     if (panel) panel.remove();
   }
 
-  async function fetchScriptWithProgress(url, label) {
+  async function fetchWithProgress(url, label, type) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`下載失敗：${url}（HTTP ${response.status}）`);
     const total = Number(response.headers.get('content-length')) || 0;
     if (!response.body || !response.body.getReader) {
       updateOcrProgressPanel(label, 0, 0);
-      return response.blob();
+      return new Blob([await response.arrayBuffer()], { type });
     }
     const reader = response.body.getReader();
     const chunks = [];
@@ -61,7 +61,7 @@ export function initializeOcrIntegration() {
       received += value.length;
       updateOcrProgressPanel(label, received, total);
     }
-    return new Blob(chunks, { type: 'application/javascript' });
+    return new Blob(chunks, { type });
   }
 
   function execScriptBlob(blob) {
@@ -82,22 +82,36 @@ export function initializeOcrIntegration() {
   }
 
   function loadPlateOcrLibs() {
-    if (typeof PlateOCR !== 'undefined') return Promise.resolve();
+    if (typeof OnnxPlateReader !== 'undefined' && OnnxPlateReader.isReady()) return Promise.resolve();
     if (state.ocr.libsPromise) return state.ocr.libsPromise;
     state.ocr.libsPromise = (async () => {
       try {
-        for (let index = 0; index < config.ocrScripts.length; index++) {
-          const { url, label } = config.ocrScripts[index];
-          const stageLabel = `正在載入車牌辨識引擎 (${index + 1}/${config.ocrScripts.length})：${label}`;
+        const assetEntries = Object.entries(config.ocrAssets || {});
+        const totalSteps = config.ocrScripts.length + assetEntries.length;
+        let step = 0;
+        const stageLabelOf = (label) => `正在載入車牌辨識引擎 (${++step}/${totalSteps})：${label}`;
+        // 引擎以 const 宣告全域名稱，重複執行會出錯：上次已載入（例如後續下載失敗後重試）就跳過
+        const scriptsLoaded = typeof OnnxPlateReader !== 'undefined';
+        for (const { url, label } of config.ocrScripts) {
+          const stageLabel = stageLabelOf(label);
+          if (scriptsLoaded) continue;
           updateOcrProgressPanel(stageLabel, 0, 0);
-          const blob = await fetchScriptWithProgress(url, stageLabel);
-          await execScriptBlob(blob);
+          await execScriptBlob(await fetchWithProgress(url, stageLabel, 'application/javascript'));
         }
+        // wasm 與模型由這裡下載（顯示進度），再以位元組交給引擎，引擎不會再自行下載
+        const assets = {};
+        for (const [key, { url, label }] of assetEntries) {
+          const stageLabel = stageLabelOf(label);
+          updateOcrProgressPanel(stageLabel, 0, 0);
+          assets[key] = await (await fetchWithProgress(url, stageLabel, 'application/octet-stream')).arrayBuffer();
+        }
+        updateOcrProgressPanel('正在初始化車牌辨識引擎…', 0, 0);
+        await OnnxPlateReader.load({ baseUrl: document.baseURI, ...assets });
         removeOcrProgressPanel();
         toast('車牌辨識引擎已就緒');
       } catch (error) {
         removeOcrProgressPanel();
-        console.error('PlateOCR 引擎載入失敗：', error);
+        console.error('車牌辨識引擎載入失敗：', error);
         toast('車牌辨識引擎載入失敗，請檢查網路連線');
         state.ocr.libsPromise = null;
         throw error;
@@ -106,36 +120,31 @@ export function initializeOcrIntegration() {
     return state.ocr.libsPromise;
   }
 
+  // 通知其他模組（例如 ?collect=1 的樣本收集模式）這張裁切的辨識結果；
+  // canvas 用來對應是哪一張裁切。失敗或略過時也要通知（帶 error），避免對方一直等待。
+  function notifyOcrResult(detail) {
+    window.dispatchEvent?.(new CustomEvent('vh:plate-ocr-result', { detail }));
+  }
+
   async function triggerAutoPlateOCR(canvas) {
     if (state.ocr.isBusy) {
       toast('上一次車牌辨識尚未完成，請稍候');
+      notifyOcrResult({ canvas, error: 'busy' });
       return;
     }
     state.ocr.isBusy = true;
     try {
       toast('辨識車牌中...');
       await loadPlateOcrLibs();
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob((value) => value ? resolve(value) : reject(new Error('canvas.toBlob 失敗')), 'image/png');
-      });
-      const result = await PlateOCR.runPipeline(blob);
-      const plate1 = document.getElementById('ve-plate1');
-      const plate2 = document.getElementById('ve-plate2');
-      let filled = false;
-      if (result.left && plate1) {
-        plate1.value = result.left.slice(0, 4);
-        plate1.dispatchEvent(new Event('input', { bubbles: true }));
-        filled = true;
-      }
-      if (result.right && plate2) {
-        plate2.value = result.right.slice(0, 4);
-        plate2.dispatchEvent(new Event('input', { bubbles: true }));
-        filled = true;
-      }
+      // 直接傳 canvas，不需先轉成 PNG
+      const result = await OnnxPlateReader.runPipeline(canvas);
+      const filled = !!modules.violationEditor?.setPlate?.(result.left, result.right);
+      notifyOcrResult({ canvas, left: result.left || '', right: result.right || '', rawText: result.rawText || '' });
       toast(filled ? `車牌辨識完成：${result.left || ''}-${result.right || ''}（請核對）` : '車牌辨識結果空白，請手動輸入');
     } catch (error) {
       console.error('車牌自動辨識失敗：', error);
       toast('車牌辨識失敗，請手動輸入');
+      notifyOcrResult({ canvas, error: error?.message || String(error) });
     } finally {
       state.ocr.isBusy = false;
     }

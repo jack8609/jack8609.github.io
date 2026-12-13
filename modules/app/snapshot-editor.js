@@ -1,5 +1,29 @@
+// Ctrl/Cmd+Z 是否交給編輯器的「撤銷」處理：焦點在可輸入的欄位時要保留瀏覽器原生的復原，
+// Ctrl+Shift+Z（重做）與 Alt 組合也不攔截。
+export function shouldHandleUndoShortcut(event) {
+  if (!event || (event.key !== 'z' && event.key !== 'Z')) return false;
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;
+  const target = event.target;
+  if (!target) return true;
+  if (target.isContentEditable) return false;
+  const tag = String(target.tagName || '').toUpperCase();
+  return tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT';
+}
+
+// 從多個標註清單中找出最後建立的一個（依建立時的遞增序號 seq），回傳 { kind, index } 或 null。
+export function findLatestEdit(lists) {
+  let latest = null;
+  for (const [kind, items] of Object.entries(lists)) {
+    (items || []).forEach((item, index) => {
+      const seq = Number(item?.seq) || 0;
+      if (!latest || seq > latest.seq) latest = { kind, index, seq };
+    });
+  }
+  return latest && { kind: latest.kind, index: latest.index };
+}
+
 export function createSnapshotEditor() {
-  const { services, utils } = window.ViolationHelper;
+  const { services, state, utils } = window.ViolationHelper;
 
   // 車牌優先命名：無車牌則沿用 report 前綴；時間戳一律採本機時間
   function buildSnapshotFileName(ts, suffix) {
@@ -9,98 +33,6 @@ export function createSnapshotEditor() {
     return suffix ? `${prefix}_${tsStr}_${suffix}.jpg` : `${prefix}_${tsStr}.jpg`;
   }
 
-    (function ensureEditorLiteStyles() {
-      const id = 'editorlite-styles';
-      const el = document.getElementById(id);
-      if (el) { return; }
-      const style = document.createElement('style');
-      style.id = id;
-      style.textContent = `
-        #shotPreview .editor-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) 340px;
-          grid-auto-rows: auto;
-          gap: 14px;
-          align-items: start;
-        }
-        #shotPreview .editor-left { display: flex; flex-direction: column; gap: 10px; }
-        #shotPreview .editor-header { display: flex; align-items: center; gap: 12px; }
-        #shotPreview .editor-header h3 { margin: 0; font-weight: 600; color: var(--fg); }
-        #shotPreview .tool-row { display: flex; gap: 8px; flex-wrap: wrap; }
-        #shotPreview .tool-row .btn {
-          padding: 8px 12px; border: 1px solid var(--border);
-          background: var(--panel); color: var(--fg);
-          border-radius: 6px; cursor: pointer; font-weight: 600;
-        }
-        #shotPreview .tool-row .btn:hover { background: var(--panel); }
-        #shotPreview .editor-stage {
-          position: relative;
-          background: var(--panel);
-          border: 1px solid var(--border);
-          border-radius: 8px;
-          padding: 10px;
-          min-height: clamp(120px, 40vw, 360px);
-        }
-        @media (orientation: portrait) {
-          #shotPreview .editor-stage {
-            min-height: 0;
-            padding-bottom: 8px;
-          }
-        }
-        #shotPreview #staticImageContainer { position: relative; }
-        #shotPreview #staticImage { max-width: 100%; height: auto; display: block; }
-        #shotPreview #drawingOverlay {
-          position: absolute; left: 0; top: 0;
-          display: none; pointer-events: auto;
-        }
-        #shotPreview #selectionBox {
-          position: absolute; border: 2px solid #e53935;
-          background: rgba(229,57,53,.12); display: none;
-          border-radius: 4px;
-        }
-        #shotPreview .plate-preview {
-          display: none; gap: 10px; align-items: center; padding: 8px;
-          border: 1px dashed var(--border); border-radius: 6px; background: var(--panel);
-        }
-        #shotPreview .plate-preview img { border: 2px solid #e53935; max-width: 150px; height: auto; }
-        #shotPreview .plate-preview .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        #shotPreview .plate-preview label { color: var(--fg); }
-        #shotPreview .editor-right {
-          border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--panel);
-          display: flex; flex-direction: column; gap: 8px;
-          max-height: 100%;
-        }
-        #shotPreview .editor-right h3 { margin: 0; font-weight: 600; color: var(--fg); }
-        #shotPreview #generatedImagesArea {
-          display: flex; flex-direction: column; gap: 12px;
-          overflow: auto; flex: 1;
-        }
-        #shotPreview .generated-image-card {
-          border: 1px solid var(--border); border-radius: 8px; padding: 8px;
-          background: var(--panel);
-        }
-        #shotPreview .generated-image-card .inner {
-          border: 1px solid var(--border); border-radius: 6px; padding: 6px; background: var(--panel);
-        }
-        #shotPreview .generated-image-card .header {
-          display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; color: var(--fg);
-        }
-        #shotPreview .generated-image-card .btn-row { display: flex; gap: 8px; }
-        #shotPreview .generated-image-card img { max-width: 100%; height: auto; cursor: pointer; border-radius: 4px; }
-        #shotPreview .generated-image-card .download-btn,
-        #shotPreview .generated-image-card .remove-btn {
-          padding: 6px 10px; border: 1px solid var(--border); background: var(--panel); color: var(--fg); border-radius: 6px;
-          white-space: nowrap;
-        }
-        #shotPreview .generated-image-card .download-btn:hover,
-        #shotPreview .generated-image-card .remove-btn:hover { background: var(--panel); }
-  
-        @media (max-width: 840px) {
-          #shotPreview .editor-grid { grid-template-columns: 1fr; }
-        }
-      `;
-      document.head.appendChild(style);
-    })();
 
     function isIOSMobile() {
       const ua = navigator.userAgent || '';
@@ -117,6 +49,7 @@ export function createSnapshotEditor() {
       let container = null;
       let videoEl = null;
       let snapshotURL = '';
+      let snapshotTime = null;           // 擷取縮圖當下的影片時間（秒），供車牌裁切事件使用
 
       let staticImageContainer = null;
       let staticImage = null;
@@ -190,6 +123,8 @@ export function createSnapshotEditor() {
       let keybound = false;
       let previewLayer = null;
       let overlayEventsBound = false;
+      let overlayResizeObserver = null;
+      let editSeq = 0;                   // 標註建立順序（撤銷時依此找出最後建立的）
 
       /* ===== Utilities ===== */
       function isPrimaryPointer(e) { return e.isPrimary !== false; }
@@ -239,10 +174,11 @@ export function createSnapshotEditor() {
       }
 
       /* ===== Public: init / loadSnapshot / isReady ===== */
-      function init(host, { videoEl: v, snapshotURL: url } = {}) {
+      function init(host, { videoEl: v, snapshotURL: url, time = null } = {}) {
         container = host;
         videoEl = v;
         snapshotURL = url || '';
+        snapshotTime = time;
         container.innerHTML = '';
 
         // Grid + left pane
@@ -328,7 +264,7 @@ export function createSnapshotEditor() {
 
         const downloadAllBtn = document.createElement('button');
         downloadAllBtn.textContent = '全部下載'; downloadAllBtn.className = 'download-btn';
-        downloadAllBtn.style.whiteSpace = 'nowrap'; downloadAllBtn.onclick = DownloadIndividually;
+        downloadAllBtn.style.whiteSpace = 'nowrap'; downloadAllBtn.onclick = downloadAllGenerated;
         if (isIOSMobile()) downloadAllBtn.style.display = 'none';
 
         const btnGroup = document.createElement('div'); btnGroup.style.display = 'flex'; btnGroup.style.gap = '8px';
@@ -349,9 +285,9 @@ export function createSnapshotEditor() {
         if (!keybound) {
           keybound = true;
           window.addEventListener('keydown', (e) => {
-            const isZ = (e.key === 'z' || e.key === 'Z');
-            const withCmd = e.metaKey || e.ctrlKey;
-            if (withCmd && isZ) { e.preventDefault(); undoLastShape(); }
+            if (!shouldHandleUndoShortcut(e)) return;
+            e.preventDefault();
+            undoLastShape();
           });
         }
 
@@ -369,9 +305,10 @@ export function createSnapshotEditor() {
         initialized = true;
       }
 
-      function loadSnapshot(url) {
+      function loadSnapshot(url, { time = null } = {}) {
         if (!container) return;
         snapshotURL = url || '';
+        snapshotTime = time;
         if (!staticImage) return;
         staticImage.src = snapshotURL;
         staticImage.style.display = 'block';
@@ -581,8 +518,9 @@ export function createSnapshotEditor() {
 
         drawOverlayContent();
 
-        if ('ResizeObserver' in window) {
-          const ro = new ResizeObserver(() => {
+        // 每次換縮圖都會呼叫本函式，監聽器只能建立一次，否則會累積
+        if ('ResizeObserver' in window && !overlayResizeObserver) {
+          overlayResizeObserver = new ResizeObserver(() => {
             const rr = staticImage.getBoundingClientRect();
             const bb = staticImageContainer.getBoundingClientRect();
             drawingOverlay.width = rr.width;
@@ -592,20 +530,19 @@ export function createSnapshotEditor() {
             remapDrawingsOnResize(rr.width, rr.height);
             drawOverlayContent();
           });
-          ro.observe(staticImageContainer);
+          overlayResizeObserver.observe(staticImageContainer);
         }
       }
 
       /* ===== Tool: Undo / Clear Edits ===== */
+      // 依建立順序撤銷：刪掉最後建立的標註（不論是框線、馬賽克或文字）
       function undoLastShape() {
-        if (textItems.length)     { textItems.pop(); drawOverlayContent(); return; }
-        if (mosaicItems.length)   { mosaicItems.pop(); drawOverlayContent(); return; }
-        if (drawnShapes.length)   {
-          const removed = drawnShapes.pop();
-          if (dragShape === removed) { dragShape = null; isShapeDragging = false; shapeDragOrig = null; }
-          drawOverlayContent();
-          return;
-        }
+        const lists = { shapes: drawnShapes, mosaics: mosaicItems, texts: textItems };
+        const latest = findLatestEdit(lists);
+        if (!latest) return;
+        const [removed] = lists[latest.kind].splice(latest.index, 1);
+        if (dragShape === removed) { dragShape = null; isShapeDragging = false; shapeDragOrig = null; }
+        drawOverlayContent();
       }
 
       function clearAllEdits() {
@@ -636,11 +573,12 @@ export function createSnapshotEditor() {
         if (!generatedItems.length) { alert('目前沒有可清除的截圖'); return; }
         const ok = confirm('確定要刪除所有截圖嗎？此動作無法復原。');
         if (!ok) return;
+        generatedItems.forEach((item) => URL.revokeObjectURL(item.url));
         generatedItems.length = 0;
         if (generatedImagesArea) generatedImagesArea.innerHTML = '';
       }
 
-      function DownloadIndividually() {
+      function downloadAllGenerated() {
         if (!generatedItems.length) { alert('目前沒有可下載的截圖'); return; }
         generatedItems.forEach((item, idx) => {
           const fileName = buildSnapshotFileName(item.ts, idx + 1);
@@ -684,7 +622,7 @@ export function createSnapshotEditor() {
 
       function removeGeneratedItem(id) {
         const idx = generatedItems.findIndex(x => x.id === id);
-        if (idx >= 0) generatedItems.splice(idx, 1);
+        if (idx >= 0) URL.revokeObjectURL(generatedItems.splice(idx, 1)[0].url);
         const el = document.getElementById(id);
         if (el) el.closest('.generated-image-card')?.remove();
       }
@@ -762,10 +700,11 @@ export function createSnapshotEditor() {
         const dy = Math.abs(currentY - startY);
         if (dx < dragThreshold && dy < dragThreshold) { setOverlayInteractive(true); return; }
 
+        // 以已擷取的縮圖為準（原始尺寸＝擷取當下的影片尺寸），不可讀即時影片畫面
         const displayW = staticImage.clientWidth;
         const displayH = staticImage.clientHeight;
-        const actualW = videoEl.videoWidth;
-        const actualH = videoEl.videoHeight;
+        const actualW = staticImage.naturalWidth;
+        const actualH = staticImage.naturalHeight;
         const scaleX = actualW / displayW;
         const scaleY = actualH / displayH;
         const x1 = Math.min(startX, currentX), y1 = Math.min(startY, currentY);
@@ -788,7 +727,8 @@ export function createSnapshotEditor() {
         const c = document.createElement('canvas'); c.width = cropW; c.height = cropH;
         const ctx = c.getContext('2d');
         try {
-          ctx.drawImage(videoEl, finalCropCoords.x1, finalCropCoords.y1, cropW, cropH, 0, 0, cropW, cropH);
+          // 從凍結的縮圖裁切：擷取後影片若繼續播放或拖動時間軸，videoEl 已是另一個畫面
+          ctx.drawImage(staticImage, finalCropCoords.x1, finalCropCoords.y1, cropW, cropH, 0, 0, cropW, cropH);
           plateImageInMemory = new Image();
           plateImageInMemory.src = c.toDataURL('image/jpeg');
 
@@ -804,9 +744,20 @@ export function createSnapshotEditor() {
             setTool(lastNonPlateTool || 'shape');
           };
 
+          // 通知其他模組（例如 ?collect=1 的樣本收集模式）有新的車牌裁切；
+          // 必須在觸發 OCR 之前發出，收集模式才能把後續的辨識結果對應到這張裁切。
+          window.dispatchEvent?.(new CustomEvent('vh:plate-cropped', {
+            detail: {
+              canvas: c,
+              crop: { x: finalCropCoords.x1, y: finalCropCoords.y1, w: cropW, h: cropH },
+              // 以擷取的縮圖為準（擷取後影片可能已播放或跳轉）
+              videoSize: [staticImage.naturalWidth, staticImage.naturalHeight],
+              time: snapshotTime
+            }
+          }));
+
           // 若使用者已勾選「自動辨識車牌」，裁切完成後立即觸發 PlateOCR 辨識並回填車牌欄位。
-          const autoOcrEl = document.getElementById('ve-auto-ocr');
-          if (autoOcrEl && autoOcrEl.checked && services.ocr?.recognize) {
+          if (state.ocr.isAutoEnabled && services.ocr?.recognize) {
             services.ocr.recognize(c);
           }
         } catch (e) {
@@ -957,7 +908,7 @@ export function createSnapshotEditor() {
         const valid = currentShape.type === 'arrow'
           ? Math.hypot(currentShape.endX - currentShape.startX, currentShape.endY - currentShape.startY) > dragThreshold
           : (currentShape.width > dragThreshold && currentShape.height > dragThreshold);
-        if (valid) drawnShapes.push(currentShape);
+        if (valid) drawnShapes.push({ ...currentShape, seq: ++editSeq });
         currentShape = null;
         drawOverlayContent();
       }
@@ -1420,7 +1371,7 @@ export function createSnapshotEditor() {
             return;
           }
           if (newText.length === 0) { editingTextId = null; return; }
-          textItems.push({ id: crypto.randomUUID(), x, y, text: newText, font, fill, align: seed.align || 'left', baseline: seed.baseline || 'alphabetic' });
+          textItems.push({ id: crypto.randomUUID(), x, y, text: newText, font, fill, align: seed.align || 'left', baseline: seed.baseline || 'alphabetic', seq: ++editSeq });
           editingTextId = null;
           drawOverlayContent();
         }
@@ -1469,7 +1420,7 @@ export function createSnapshotEditor() {
         if (!isMosaicDrawing || !mosaicCurrent) return;
         isMosaicDrawing = false;
         const { rect, block } = mosaicCurrent;
-        if (rect.w > 4 && rect.h > 4) mosaicItems.push({ id: crypto.randomUUID(), rect: { ...rect }, block });
+        if (rect.w > 4 && rect.h > 4) mosaicItems.push({ id: crypto.randomUUID(), rect: { ...rect }, block, seq: ++editSeq });
         mosaicCurrent = null;
         drawOverlayContent();
       }
@@ -1482,15 +1433,21 @@ export function createSnapshotEditor() {
         mosaicItems.forEach(mz => {
           const { x, y, w, h } = mz.rect;
           if (w <= 0 || h <= 0) return;
-          const sx = Math.max(0, Math.round(x * scaleX));
-          const sy = Math.max(0, Math.round(y * scaleY));
-          const sw = Math.max(1, Math.round(w * scaleX));
-          const sh = Math.max(1, Math.round(h * scaleY));
-          const off = document.createElement('canvas');
-          off.width = Math.max(1, Math.floor(sw / mz.block));
-          off.height = Math.max(1, Math.floor(sh / mz.block));
-          const octx = off.getContext('2d');
-          octx.drawImage(staticImage, sx, sy, sw, sh, 0, 0, off.width, off.height);
+          // 重繪很頻繁（每次滑鼠移動），只有位置、大小、格子或底圖改變時才重算縮小圖
+          const key = `${x},${y},${w},${h},${mz.block},${ow},${oh},${staticImage.src}`;
+          if (mz.cacheKey !== key) {
+            const sx = Math.max(0, Math.round(x * scaleX));
+            const sy = Math.max(0, Math.round(y * scaleY));
+            const sw = Math.max(1, Math.round(w * scaleX));
+            const sh = Math.max(1, Math.round(h * scaleY));
+            const off = document.createElement('canvas');
+            off.width = Math.max(1, Math.floor(sw / mz.block));
+            off.height = Math.max(1, Math.floor(sh / mz.block));
+            off.getContext('2d').drawImage(staticImage, sx, sy, sw, sh, 0, 0, off.width, off.height);
+            mz.cacheKey = key;
+            mz.cacheCanvas = off;
+          }
+          const off = mz.cacheCanvas;
           ctx.save();
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(off, 0, 0, off.width, off.height, x, y, w, h);
@@ -1562,8 +1519,10 @@ export function createSnapshotEditor() {
           });
           ctx.restore();
         }
-        const url = finalCanvas.toDataURL('image/jpeg');
-        pushGeneratedItem(url);
+        // 以 Blob URL 保存（base64 字串多佔約 1/3 記憶體），移除時釋放
+        finalCanvas.toBlob((blob) => {
+          if (blob) pushGeneratedItem(URL.createObjectURL(blob));
+        }, 'image/jpeg', 0.92);
       }
 
       /* ===== Preview ===== */

@@ -21,10 +21,13 @@ assert.deepEqual(config.storageKeys, {
   autoPlateOcrEnabled: 've_auto_ocr_enabled'
 });
 assert.deepEqual(config.ocrScripts, [
-  { url: './tesseract/tesseract.min.js', label: 'OCR 文字辨識引擎' },
-  { url: './opencv/opencv.min.js', label: '影像校正引擎（檔案較大，請耐心等候）' },
-  { url: './plate-ocr/plate-ocr.js', label: '車牌辨識模組' }
+  { url: './onnxruntime/ort.wasm.min.js', label: '辨識執行環境' },
+  { url: './plate-ocr/onnx-plate-reader.js', label: '車牌辨識模組' }
 ]);
+assert.deepEqual(config.ocrAssets, {
+  wasmBinary: { url: './onnxruntime/ort-wasm-simd-threaded.wasm', label: '辨識執行環境（檔案較大，請耐心等候）' },
+  modelData: { url: './plate-ocr/models/cct_xs_v2_global.onnx', label: '車牌辨識模型' }
+});
 assert.deepEqual(config.ffmpeg.remuxArgs, [
   '-i', 'inputfile', '-c', 'copy', '-tag:v', 'hvc1', '-bsf:a', 'aac_adtstoasc',
   '-movflags', '+faststart', 'automp4.mp4'

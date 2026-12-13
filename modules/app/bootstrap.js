@@ -1,4 +1,5 @@
 import { initializeConfig } from './constants.js';
+import { initializeDatasetCollector, isCollectModeRequested } from './dataset-collector.js';
 import { initializeDisclaimer } from './disclaimer.js';
 import { initializeFfmpegService } from './ffmpeg-service.js';
 import { initializeLogger } from './logger.js';
@@ -21,6 +22,8 @@ export async function bootstrap() {
   initializeOcrIntegration();
   initializeViolationEditor(helper.dom.violationEditorRoot);
   initializeTimeline();
+  // 開發者工具：只有網址帶 ?collect=1 才啟用車牌樣本收集模式
+  if (isCollectModeRequested(window.location.search)) initializeDatasetCollector();
 
   const { dom, modules, services } = helper;
   if ('ResizeObserver' in window && dom.rail) {
@@ -30,8 +33,10 @@ export async function bootstrap() {
     resizeObserver.observe(dom.rail);
   }
 
+  // FFmpeg 核心約 15MB，在背景載入：選檔、預覽、擷取縮圖不需要等它，
+  // 只有 TS 轉封裝、剪輯、完整轉檔會等 services.ffmpeg.ready()
   await initializeFfmpegService();
-  await services.ffmpeg.start();
+  services.ffmpeg.start();
 
   modules.editorLite = createSnapshotEditor();
   initializeVideoActions();

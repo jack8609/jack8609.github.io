@@ -1,6 +1,14 @@
 export function initializeLogger() {
   const { dom, state, utils } = window.ViolationHelper;
   const { logEl, btnCopyLog, logPanel, toggleLog } = dom;
+  // FFmpeg 轉檔時每秒可能數十行：以附加文字節點取代重寫整段文字，並限制保留行數
+  const MAX_LOG_LINES = 1000;
+  const appendLogLine = (line) => {
+    logEl.appendChild(document.createTextNode(line));
+    while (logEl.childNodes.length > MAX_LOG_LINES) logEl.removeChild(logEl.firstChild);
+    // 面板隱藏時不捲動，避免每行都觸發排版；打開面板時再捲到底
+    if (state.ui.isLogVisible) logEl.scrollTop = logEl.scrollHeight;
+  };
 
   const log = (...messages) => {
     const timestamp = new Date().toISOString();
@@ -12,10 +20,7 @@ export function initializeLogger() {
         return String(message);
       }
     }).join(' ');
-    if (logEl) {
-      logEl.textContent += `\n[${timestamp}] ${text}`;
-      logEl.scrollTop = logEl.scrollHeight;
-    }
+    if (logEl) appendLogLine(`\n[${timestamp}] ${text}`);
     console.log(...messages);
   };
   const errlog = (...messages) => {
@@ -40,6 +45,7 @@ export function initializeLogger() {
     toggleLog.addEventListener('change', () => {
       logPanel.classList.toggle('show', toggleLog.checked);
       state.ui.isLogVisible = toggleLog.checked;
+      if (toggleLog.checked && logEl) logEl.scrollTop = logEl.scrollHeight;
     });
   }
   if (btnCopyLog && logEl) {

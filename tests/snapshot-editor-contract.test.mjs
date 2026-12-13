@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 globalThis.window = {
   ViolationHelper: {
     modules: {},
+    state: { ocr: { isAutoEnabled: false } },
     services: { ocr: { recognize: async () => {} } },
     utils: {
       getPlateFromInputs() { return ''; },
@@ -39,5 +40,50 @@ const editorLite = createSnapshotEditor();
 
 assert.deepEqual(Object.keys(editorLite).sort(), ['init', 'isReady', 'loadSnapshot']);
 assert.equal(editorLite.isReady(), false);
+
+// 車牌裁切必須取自已擷取的縮圖，不可讀即時影片畫面（擷取後影片可能已播放或跳轉）
+assert.doesNotMatch(source, /drawImage\(videoEl/);
+assert.doesNotMatch(source, /videoEl\.videoWidth|videoEl\.videoHeight/);
+assert.match(source, /drawImage\(staticImage, finalCropCoords\.x1/);
+
+// 車牌裁切事件的時間與尺寸也以擷取的縮圖為準
+assert.match(source, /time: snapshotTime/);
+assert.match(source, /videoSize: \[staticImage\.naturalWidth, staticImage\.naturalHeight\]/);
+
+// 是否自動辨識由 state 決定，不可直接查違規編輯器的 DOM
+assert.match(source, /state\.ocr\.isAutoEnabled/);
+assert.doesNotMatch(source, /getElementById\('ve-/);
+
+// 換縮圖時不可重複建立 ResizeObserver
+assert.match(source, /!overlayResizeObserver/);
+
+// Ctrl+Z：焦點在輸入欄位時交還給瀏覽器
+const { shouldHandleUndoShortcut, findLatestEdit } = await import(moduleUrl);
+const key = (overrides) => ({ key: 'z', ctrlKey: true, target: { tagName: 'DIV' }, ...overrides });
+assert.equal(shouldHandleUndoShortcut(key()), true);
+assert.equal(shouldHandleUndoShortcut(key({ ctrlKey: false, metaKey: true })), true);
+assert.equal(shouldHandleUndoShortcut(key({ key: 'Z' })), true);
+assert.equal(shouldHandleUndoShortcut(key({ target: { tagName: 'INPUT' } })), false);
+assert.equal(shouldHandleUndoShortcut(key({ target: { tagName: 'textarea' } })), false);
+assert.equal(shouldHandleUndoShortcut(key({ target: { tagName: 'SELECT' } })), false);
+assert.equal(shouldHandleUndoShortcut(key({ target: { tagName: 'DIV', isContentEditable: true } })), false);
+assert.equal(shouldHandleUndoShortcut(key({ shiftKey: true })), false, 'Ctrl+Shift+Z 是重做');
+assert.equal(shouldHandleUndoShortcut(key({ ctrlKey: false })), false);
+assert.equal(shouldHandleUndoShortcut(key({ key: 'y' })), false);
+
+// 撤銷依建立順序：最後建立的先刪，不論種類
+assert.equal(findLatestEdit({ shapes: [], mosaics: [], texts: [] }), null);
+assert.deepEqual(
+  findLatestEdit({ shapes: [{ seq: 1 }, { seq: 4 }], mosaics: [{ seq: 2 }], texts: [{ seq: 3 }] }),
+  { kind: 'shapes', index: 1 }
+);
+assert.deepEqual(
+  findLatestEdit({ shapes: [{ seq: 2 }], mosaics: [], texts: [{ seq: 1 }] }),
+  { kind: 'shapes', index: 0 },
+  '先寫文字再畫框，撤銷應刪框'
+);
+assert.match(source, /drawnShapes\.push\(\{ \.\.\.currentShape, seq: \+\+editSeq \}\)/);
+assert.match(source, /mosaicItems\.push\(\{.*seq: \+\+editSeq/);
+assert.match(source, /textItems\.push\(\{.*seq: \+\+editSeq/);
 
 console.log('snapshot editor contract passed');

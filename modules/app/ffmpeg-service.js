@@ -1,7 +1,7 @@
 export async function initializeFfmpegService() {
   const { config, dom, services, state, utils } = window.ViolationHelper;
   const { statusEl } = dom;
-  const { errlog, log, setActionsEnabled } = utils;
+  const { errlog, log } = utils;
 
   try {
     const module = await import('../../ffmpeg/index.js');
@@ -23,7 +23,11 @@ export async function initializeFfmpegService() {
     }
   }
 
-  const start = async () => {
+  // 重複呼叫只會載入一次；失敗時錯誤記在 state.ffmpeg.error，不會拋出
+  let startPromise = null;
+  const start = () => (startPromise ||= load());
+
+  const load = async () => {
     try {
       statusEl.textContent = '狀態：等待 Service Worker 就緒…';
       await waitSWReady(5000);
@@ -42,7 +46,6 @@ export async function initializeFfmpegService() {
       state.ffmpeg.isReady = true;
       statusEl.textContent = '狀態：FFmpeg 載入完成 ✅';
       log('FFmpeg 已就緒。');
-      setActionsEnabled(false);
     } catch (error) {
       state.ffmpeg.error = error;
       statusEl.textContent = `狀態：載入失敗 ❌ ${error?.message || error}`;
@@ -50,8 +53,16 @@ export async function initializeFfmpegService() {
     }
   };
 
+  // 需要 FFmpeg 的操作（TS 轉封裝、剪輯、完整轉檔）先 await ready()；尚未開始載入時會一併開始
+  const ready = async () => {
+    await start();
+    if (!state.ffmpeg.isReady) throw new Error(`FFmpeg 無法使用：${state.ffmpeg.error?.message || state.ffmpeg.error || '載入失敗'}`);
+    return state.ffmpeg.instance;
+  };
+
   services.ffmpeg = {
     start,
+    ready,
     get instance() {
       return state.ffmpeg.instance;
     }

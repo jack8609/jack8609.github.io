@@ -19,16 +19,35 @@ const plate2 = {
 };
 
 globalThis.window = {
+  dispatchEvent(event) {
+    calls.dispatched = event;
+    return true;
+  },
   ViolationHelper: {
     config: {
       ocrScripts: [
-        { url: './tesseract/tesseract.min.js', label: 'OCR 文字辨識引擎' },
-        { url: './opencv/opencv.min.js', label: '影像校正引擎（檔案較大，請耐心等候）' },
-        { url: './plate-ocr/plate-ocr.js', label: '車牌辨識模組' }
-      ]
+        { url: './onnxruntime/ort.wasm.min.js', label: '辨識執行環境' },
+        { url: './plate-ocr/onnx-plate-reader.js', label: '車牌辨識模組' }
+      ],
+      ocrAssets: {}
     },
     state: { ocr: { libsPromise: null, isBusy: false, isAutoEnabled: false } },
     services: {},
+    modules: {
+      violationEditor: {
+        // 與 violation-editor.js 的 setPlate 相同規則：各段最多 4 碼、空段落不動
+        setPlate(left, right) {
+          let filled = false;
+          for (const [el, value] of [[plate1, left], [plate2, right]]) {
+            if (!value) continue;
+            el.value = value.slice(0, 4);
+            el.dispatchEvent({ type: 'input' });
+            filled = true;
+          }
+          return filled;
+        }
+      }
+    },
     utils: {
       toast(message) {
         calls.toasts.push(message);
@@ -36,48 +55,62 @@ globalThis.window = {
     }
   }
 };
-globalThis.document = {
-  getElementById(id) {
-    if (id === 've-plate1') return plate1;
-    if (id === 've-plate2') return plate2;
-    return null;
-  }
-};
-globalThis.PlateOCR = {
-  async runPipeline(blob) {
-    calls.pipelineBlob = blob;
+globalThis.OnnxPlateReader = {
+  isReady: () => true,
+  async runPipeline(input) {
+    calls.pipelineInput = input;
+    if (input.fail) throw new Error('模擬辨識失敗');
     return { left: 'ABCD9', right: '12345' };
   }
 };
 
 const source = await readFile(new URL('../modules/app/ocr-integration.js', import.meta.url), 'utf8');
-assert.match(source, /typeof PlateOCR !== 'undefined'/);
-assert.match(source, /PlateOCR\.runPipeline\(blob\)/);
-assert.doesNotMatch(source, /window\.PlateOCR/);
+assert.match(source, /typeof OnnxPlateReader !== 'undefined'/);
+assert.match(source, /OnnxPlateReader\.runPipeline\(canvas\)/);
+assert.doesNotMatch(source, /window\.OnnxPlateReader|PlateOCR\./);
+assert.doesNotMatch(source, /getElementById\('ve-/, '車牌欄位只能透過 modules.violationEditor 存取');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const { initializeOcrIntegration } = await import(moduleUrl);
 initializeOcrIntegration();
 
 const { services, state, config } = window.ViolationHelper;
 assert.deepEqual(Object.keys(services.ocr).sort(), ['load', 'recognize']);
-assert.equal(config.ocrScripts.at(-1).url, './plate-ocr/plate-ocr.js');
+assert.equal(config.ocrScripts.at(-1).url, './plate-ocr/onnx-plate-reader.js');
 await services.ocr.load();
 assert.equal(state.ocr.libsPromise, null);
 
-await services.ocr.recognize({
-  toBlob(callback, type) {
-    assert.equal(type, 'image/png');
-    callback({ type });
-  }
-});
+const canvas = { width: 200, height: 100 };
+await services.ocr.recognize(canvas);
 assert.equal(plate1.value, 'ABCD');
 assert.equal(plate2.value, '1234');
 assert.deepEqual(calls.events, [
   { target: 'plate1', type: 'input' },
   { target: 'plate2', type: 'input' }
 ]);
-assert.equal(calls.pipelineBlob.type, 'image/png');
+assert.equal(calls.pipelineInput, canvas, '直接把 canvas 交給引擎');
+// 辨識結果以事件通知其他模組（樣本收集模式），canvas 用來對應裁切
+assert.equal(calls.dispatched.type, 'vh:plate-ocr-result');
+assert.equal(calls.dispatched.detail.left, 'ABCD9');
+assert.equal(calls.dispatched.detail.right, '12345');
+assert.equal(calls.dispatched.detail.canvas, canvas);
 assert.equal(state.ocr.isBusy, false);
 assert.deepEqual(calls.toasts, ['辨識車牌中...', '車牌辨識完成：ABCD9-12345（請核對）']);
+
+// 辨識忙碌中被略過時也要通知，收集模式才不會一直等待
+const busyCanvas = { fail: true };
+calls.pipelineInput = null;
+state.ocr.isBusy = true;
+await services.ocr.recognize(busyCanvas);
+assert.equal(calls.dispatched.detail.canvas, busyCanvas);
+assert.equal(calls.dispatched.detail.error, 'busy');
+assert.equal(calls.pipelineInput, null, '忙碌時不可執行辨識');
+state.ocr.isBusy = false;
+
+// 辨識失敗時通知錯誤
+const failingCanvas = { fail: true };
+await services.ocr.recognize(failingCanvas);
+assert.equal(calls.dispatched.detail.canvas, failingCanvas);
+assert.match(calls.dispatched.detail.error, /模擬辨識失敗/);
+assert.equal(state.ocr.isBusy, false);
 
 console.log('ocr integration contract passed');
