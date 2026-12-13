@@ -50,14 +50,12 @@ async function run() {
     const boxes = await OnnxPlateDetector.detect(bitmap, { threshold: THRESHOLD });
     const detectMs = Math.round(performance.now() - t0);
     const manual = await read(cropCanvas(bitmap, entry.crop));
-    // 每個框（分數 ≥ 0.25 才算候選，低分框只記錄位置）都以各種留白辨識，事後再依「使用者會點哪一個」挑
+    // 每個框都以各種留白辨識；哪些算候選、使用者會點哪一個，由統計腳本依門檻決定
     const candidates = [];
     for (const box of boxes) {
       const reads = {};
-      if (box.score >= 0.25) {
-        for (const m of MARGINS) {
-          reads[m.key] = await read(cropCanvas(bitmap, OnnxPlateDetector.cropRectWithMargin(box, bitmap.width, bitmap.height, m)));
-        }
+      for (const m of MARGINS) {
+        reads[m.key] = await read(cropCanvas(bitmap, OnnxPlateDetector.cropRectWithMargin(box, bitmap.width, bitmap.height, m)));
       }
       candidates.push({ box: [box.x1, box.y1, box.x2, box.y2], score: box.score, reads });
     }

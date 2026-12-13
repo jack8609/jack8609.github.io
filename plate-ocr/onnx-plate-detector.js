@@ -27,9 +27,9 @@ const OnnxPlateDetector = (() => {
     size: 640,
     padValue: 114,
     // 分數門檻、留白比例在 doc/PLATE_OCR_NOTES.md「自動偵測車牌」一節說明依據
-    threshold: 0.25,
-    // 點選候選框後的裁切留白（車牌框寬高的倍數：左、上、右、下），對齊手動裁切的習慣
-    margin: { left: 0.25, top: 0.45, right: 0.25, bottom: 0.45 }
+    threshold: 0.1,
+    // 點選候選框後的裁切留白（車牌框寬高的倍數：左、上、右、下）：手動框相對偵測框的中位數
+    margin: { left: 0.13, top: 0.22, right: 0.11, bottom: 0.26 }
   };
 
   // Python 的 round() 是四捨六入五成雙；letterbox 的尺寸計算照它做，才能與 Python 版完全一致。

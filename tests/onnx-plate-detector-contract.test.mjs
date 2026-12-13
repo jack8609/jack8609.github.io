@@ -79,14 +79,15 @@ assert.deepEqual(letterboxParams(320, 320), { r: 2, newW: 640, newH: 640, dw: 0,
     0, 300, 100, 340, 130, 0, 0.8,   // 整框在上方補邊內 → 夾完沒有面積
     1, 100, 200, 140, 212, 0, 0.99   // 其他 batch
   ]);
-  const boxes = parseDetections(out, [5, 7], lb, 2560, 1440);
+  const boxes = parseDetections(out, [5, 7], lb, 2560, 1440, { threshold: 0.25 });
   assert.equal(boxes.length, 2);
   // 依分數排序
   assert.deepEqual(boxes.map((b) => b.score.toFixed(1)), ['0.9', '0.6']);
   assert.deepEqual([boxes[1].x1, boxes[1].y1, boxes[1].x2, boxes[1].y2], [400, 240, 560, 288]);
   assert.deepEqual([boxes[0].x1, boxes[0].y1, boxes[0].x2, boxes[0].y2], [2400, 1360, 2560, 1440]);
-  // 門檻可調
-  assert.equal(parseDetections(out, [5, 7], lb, 2560, 1440, { threshold: 0.1 }).length, 3);
+  // 預設門檻 0.1：低分框也是候選
+  assert.equal(CONFIG.threshold, 0.1);
+  assert.equal(parseDetections(out, [5, 7], lb, 2560, 1440).length, 3);
   // 沒有偵測到任何東西
   assert.deepEqual(parseDetections(new Float32Array(0), [0, 7], lb, 2560, 1440), []);
   // 形狀不符
