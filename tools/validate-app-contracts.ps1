@@ -13,6 +13,7 @@ $checks = @(
   @{ ModulePath = 'dev/plate-eval-metrics.js'; TestPath = 'tests/plate-eval-metrics-contract.test.mjs' },
   @{ ModulePath = 'plate-ocr/onnx-plate-reader.js'; TestPath = 'tests/onnx-plate-reader-contract.test.mjs' },
   @{ ModulePath = 'modules/app/violation-editor.js'; TestPath = 'tests/violation-editor-contract.test.mjs' },
+  @{ ModulePath = 'modules/app/violation-editor.js'; TestPath = 'tests/extension-source-contract.test.mjs' },
   @{ ModulePath = 'modules/app/ffmpeg-service.js'; TestPath = 'tests/ffmpeg-service-contract.test.mjs' },
   @{ ModulePath = 'modules/app/timeline.js'; TestPath = 'tests/timeline-contract.test.mjs' },
   @{ ModulePath = 'modules/app/snapshot-editor.js'; TestPath = 'tests/snapshot-editor-contract.test.mjs' },
