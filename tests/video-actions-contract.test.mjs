@@ -159,9 +159,11 @@ assert.ok(ffmpegCalls.deleted.includes('input.ts'), '不支援時也要刪掉 FF
 
 // 支援的 TS（H.264）：tag 依偵測結果設定，按鈕啟用，監聽器移除
 probeCodecLine = '  Stream #0:0: Video: h264 (High) ...';
+ffmpegCalls.written.length = 0;
 dom.fileInput.files = [{ name: 'ok.ts', size: 1024, arrayBuffer: async () => new ArrayBuffer(1) }];
 await dom.fileInput.onchange();
 assert.equal(remuxArgs[5], 'avc1');
+assert.deepEqual(ffmpegCalls.written, ['input.ts'], 'TS 只寫入 FFmpeg 一次（探測與轉換共用）');
 assert.ok(state.video.autoMp4Blob instanceof Blob);
 assert.equal(enabledCalls.at(-1), true);
 assert.equal(logHandlers.size, 0);
