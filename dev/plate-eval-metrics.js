@@ -15,7 +15,7 @@ export function parseLabelFromFileName(name) {
   return match ? `${match[1]}-${match[2]}`.toUpperCase() : null;
 }
 
-// PlateOCR 的 { left, right } → 'ABC-1234'；兩邊都空白時回傳空字串
+// 辨識引擎的 { left, right } → 'ABC-1234'；兩邊都空白時回傳空字串
 export function normalizePrediction(result) {
   const clean = (text) => String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const left = clean(result?.left);
@@ -70,7 +70,7 @@ function rate(part, total) {
 
 /**
  * @param {Array<{label:string, prediction:string, width:number, mode?:string,
- *   usedFallback?:boolean, ms?:number, error?:string}>} results
+ *   ms?:number, error?:string}>} results
  */
 export function summarize(results) {
   const scored = results.map((r) => ({
@@ -125,7 +125,6 @@ export function summarize(results) {
     empty: scored.filter((r) => !r.error && r.prediction === '').length,
     errors: scored.filter((r) => r.error).length,
     lengthMismatch,
-    cornerFallback: scored.filter((r) => r.usedFallback).length,
     avgMs: timed.length ? Math.round(timed.reduce((sum, r) => sum + r.ms, 0) / timed.length) : null,
     byWidth: orderedByWidth,
     byMode: group((r) => r.error ? '（錯誤）' : (r.mode || '（未知）')),

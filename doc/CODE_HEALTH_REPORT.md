@@ -31,12 +31,12 @@
 | # | 位置 | 問題 | 建議 |
 | --- | --- | --- | --- |
 | E1 | [bootstrap.js:37-41](../modules/app/bootstrap.js#L37-L41) | 啟動流程 `await` FFmpeg 載入完成後，才建立快照編輯器與選檔處理 | 先接上選檔、預覽、縮圖；FFmpeg 在背景載入，只在 TS 轉封裝、剪輯、轉檔時等待它。需要同步修改規格書的啟動順序 |
-| E2 | [plate-ocr.js:829](../plate-ocr/plate-ocr.js#L829) | 每辨識一張就建立並銷毀一個 Tesseract worker（含載入語言檔） | 重複使用同一個 worker。若換掉 Tesseract 則不需處理 |
+| ✅ E2 | [plate-ocr.js:829](../plate-ocr/plate-ocr.js#L829) | 每辨識一張就建立並銷毀一個 Tesseract worker（含載入語言檔） | 重複使用同一個 worker。若換掉 Tesseract 則不需處理 |
 | E3 | [logger.js:15-18](../modules/app/logger.js#L15-L18) | 每行 log 都用 `textContent +=` 重寫整個 log 區塊，FFmpeg 轉檔時每秒數十行 | 限制保留行數，或改為附加文字節點 |
 | E4 | [video-actions.js:70,131,180,193](../modules/app/video-actions.js#L70) | 整支影片先讀成 `Uint8Array` 再寫進 FFmpeg 虛擬檔案系統，幾百 MB 的 TS 會在記憶體裡有好幾份 | 評估 FFmpeg.wasm 的 `WORKERFS` 掛載（直接讀 `File`，不複製）。需實測手機瀏覽器 |
 | E5 | [snapshot-editor.js:1488-1510](../modules/app/snapshot-editor.js#L1488-L1510) | 每次滑鼠移動都重算所有馬賽克區塊，每塊新建一個 canvas | 快取每塊馬賽克的結果，只在新增或縮放時重算 |
 | E6 | [snapshot-editor.js:1576](../modules/app/snapshot-editor.js#L1576) | 產生的截圖以 JPEG 的 base64 dataURL 字串存在記憶體 | 改用 Blob 與 Object URL，移除時釋放 |
-| E7 | [plate-ocr.js:829](../plate-ocr/plate-ocr.js#L829)、[constants.js:9-18](../modules/app/constants.js#L9-L18) | 辨識要下載 15MB 的 OpenCV；Tesseract 的 worker、核心與語言檔在執行時從 jsDelivr CDN 下載（未設定 `workerPath`/`langPath`） | 隨辨識引擎計畫一併處理 |
+| ✅ E7 | [plate-ocr.js:829](../plate-ocr/plate-ocr.js#L829)、[constants.js:9-18](../modules/app/constants.js#L9-L18) | 辨識要下載 15MB 的 OpenCV；Tesseract 的 worker、核心與語言檔在執行時從 jsDelivr CDN 下載（未設定 `workerPath`/`langPath`） | 隨辨識引擎計畫一併處理 |
 
 ## 三、重複、耦合與無效程式碼
 
@@ -45,7 +45,7 @@
 | D1 | [video-actions.js](../modules/app/video-actions.js) | 「寫入 → 執行 → 讀出 → 刪除」的 FFmpeg 流程重複 4 次；TS 轉封裝邏輯在選檔與完整轉檔各寫一次。可抽成一個 `runFfmpeg(輸入, 參數, 輸出)` |
 | D2 | [ocr-integration.js:129-141](../modules/app/ocr-integration.js#L129-L141)、[utils.js:68-73](../modules/app/utils.js#L68-L73)、[snapshot-editor.js:819](../modules/app/snapshot-editor.js#L819) | 跨模組直接用 `getElementById` 讀寫違規編輯器的欄位（`ve-plate1/2`、`ve-auto-ocr`），繞過規格書規定的公開 API；`state.ocr.isAutoEnabled` 已存在卻沒被使用。應改由 `modules.violationEditor` 提供 `getPlate()`／`setPlate()` |
 | D3 | 多處 | 沒有人讀的東西：`#out` 元素、`state.ui.isLogVisible`、`state.ui.isDisclaimerDismissed`（只寫不讀）、`CONF.edgeDilateKernelSize`／`edgeDilateIterations`／`approxPolyEpsilonRatio`（未使用）、`inferInputName` 的 `.mp3` 分支 |
-| D4 | [plate-ocr.js:82-84,612-700](../plate-ocr/plate-ocr.js#L655-L700) | 實驗證明較差的辨識模式（`group`、`char`、`linetyped`、`gray`）仍以開關形式保留。等辨識引擎定案後一併決定去留 |
+| ✅ D4 | [plate-ocr.js:82-84,612-700](../plate-ocr/plate-ocr.js#L655-L700) | 實驗證明較差的辨識模式（`group`、`char`、`linetyped`、`gray`）仍以開關形式保留。等辨識引擎定案後一併決定去留 |
 | D5 | [dev/plate-eval.html:48-55](../dev/plate-eval.html#L48-L55) | 辨識引擎的 script 清單與 `constants.js` 重複，必須手動同步 |
 | D6 | [index.html:26-603](../index.html#L26-L603)、[snapshot-editor.js:12-103](../modules/app/snapshot-editor.js#L12-L103) | 577 行 CSS 內嵌在 HTML；快照編輯器另外用 JS 注入 90 行 CSS，並有大量 `element.style.x = ...`。可抽成 `.css` 檔，瀏覽器也能快取 |
 | D7 | [index.html:14-24](../index.html#L14-L24) | 警語的 storage key 與 30 天期限在內嵌 script 與 `constants.js`／`disclaimer.js` 各寫一份（內嵌 script 依規格必須保留，但可以註明對應關係） |
@@ -68,11 +68,13 @@
 
 | 階段 | 內容 | 分支 | 說明 |
 | --- | --- | --- | --- |
-| 0 | 自動抽取樣本、建立新的開發組與保留組 | `feature/plate-dataset-collector` | 進行中 |
-| 1 | **辨識引擎比較**：在評估頁加入 onnxruntime-web 版的 fast-plate-ocr（車牌辨識，約 5MB），在瀏覽器內和目前流程並排比較 | 同上 | 離線初測時，fast-plate-ocr 直接讀對了台灣車牌。另外可評估 YOLO 車牌偵測模型（約 7.5MB），讓使用者不必手動框車牌 |
-| 2 | 修 B1～B7，各附測試 | 從 main 開 `fix/app-bugs` | 與辨識無關，可以獨立合併 |
-| 3 | 依階段 1 的結果替換辨識引擎；若替換，就移除 OpenCV、Tesseract 與 D4 的實驗分支（E2、E7 一併解決） | `feature/plate-dataset-collector` | 替換條件：在瀏覽器內實測，手動樣本與保留組都明顯勝出 |
+| ✅ 0 | 自動抽取樣本、建立新的開發組與保留組 | `feature/plate-dataset-collector` | 完成：開發組 143 張、保留組 30 張 |
+| ✅ 1 | **辨識引擎比較**：在評估頁加入 onnxruntime-web 版的 fast-plate-ocr（車牌辨識，約 5MB），在瀏覽器內和目前流程並排比較 | 同上 | 離線初測時，fast-plate-ocr 直接讀對了台灣車牌。另外可評估 YOLO 車牌偵測模型（約 7.5MB），讓使用者不必手動框車牌 |
+| ✅ 2 | 修 B1～B7，各附測試 | 從 main 開 `fix/app-bugs` | 與辨識無關，可以獨立合併 |
+| ✅ 3 | 依階段 1 的結果替換辨識引擎；若替換，就移除 OpenCV、Tesseract 與 D4 的實驗分支（E2、E7 一併解決） | `feature/plate-dataset-collector` | 替換條件：在瀏覽器內實測，手動樣本與保留組都明顯勝出 |
 | 4 | 效率：E1（FFmpeg 延後載入）、E3、E5、E6，評估 E4 | `perf/...` | E1 會改到規格書的啟動順序，連同規格書一起更新 |
 | 5 | 結構整理：D1、D2、D3、D5～D8，修正 3 個失敗的測試，加 CI 測試步驟，部署時只上傳網站需要的檔案 | `refactor/...` | 放在最後，避免和前面的功能改動互相衝突 |
 
 `plate-ocr.js` 的整理（D3 裡的 OCR 參數、D4）刻意排在階段 3 之後：如果引擎被換掉，這些程式碼會整段移除，先整理是白工。
+
+✅ 階段 3 已完成：引擎換成 ONNX（使用者 2026-12-13 決定），舊引擎整段移除，E2、E7、D4 與 D3 中的 OCR 參數一併消失。

@@ -9,7 +9,9 @@
  * 依賴：全域 ort（onnxruntime-web 的 ort.wasm.min.js）。
  * 用法：
  *   await OnnxPlateReader.load({ baseUrl: '<repo 根目錄 URL>', model: 'xs' });
- *   const { left, right } = await OnnxPlateReader.runPipeline(blob);
+ *   const { left, right } = await OnnxPlateReader.runPipeline(canvasOrBlob);
+ * 呼叫端可先自行下載（例如為了顯示進度）再傳入：load({ wasmBinary, modelData })，
+ * 兩者皆為 ArrayBuffer；未傳入時由 onnxruntime 依 baseUrl 自行下載。
  *
  * 純函式（resizeBilinearRGB、decodePlateOutput、splitTaiwanPlate）不依賴 ort，可在 Node 測試。
  */
@@ -130,7 +132,10 @@ const OnnxPlateReader = (() => {
   let loadingPromise = null;
   const options = { exclude: '', formatConstraint: true };
 
-  async function load({ baseUrl = (typeof document !== 'undefined' ? document.baseURI : ''), model = 'xs', exclude = '', formatConstraint = true } = {}) {
+  async function load({
+    baseUrl = (typeof document !== 'undefined' ? document.baseURI : ''),
+    model = 'xs', exclude = '', formatConstraint = true, wasmBinary = null, modelData = null
+  } = {}) {
     options.exclude = exclude;
     options.formatConstraint = formatConstraint;
     if (session && loadedModel === model) return;
@@ -140,9 +145,12 @@ const OnnxPlateReader = (() => {
     if (!file) throw new Error(`未知的模型：${model}`);
     loadedModel = model;
     loadingPromise = (async () => {
+      // wasmPaths 仍需設定：onnxruntime 會從這裡載入 wasm 的 JS 膠水檔（.mjs）
       ort.env.wasm.wasmPaths = new URL(ORT_WASM_DIR, baseUrl).href;
+      if (wasmBinary) ort.env.wasm.wasmBinary = wasmBinary;
       ort.env.wasm.numThreads = 1;
-      session = await ort.InferenceSession.create(new URL(file, baseUrl).href, { executionProviders: ['wasm'] });
+      const modelSource = modelData ? new Uint8Array(modelData) : new URL(file, baseUrl).href;
+      session = await ort.InferenceSession.create(modelSource, { executionProviders: ['wasm'] });
     })();
     try {
       await loadingPromise;
@@ -181,5 +189,7 @@ const OnnxPlateReader = (() => {
     return { left, right, rawText: text, charProbs, mode: `onnx-${loadedModel}${constrained ? '-3A4N' : ''}` };
   }
 
-  return { CONFIG, MODEL_FILES, load, runPipeline, resizeBilinearRGB, decodePlateOutput, decodeWithTaiwanFormat, splitTaiwanPlate };
+  function isReady() { return !!session; }
+
+  return { CONFIG, MODEL_FILES, load, isReady, runPipeline, resizeBilinearRGB, decodePlateOutput, decodeWithTaiwanFormat, splitTaiwanPlate };
 })();

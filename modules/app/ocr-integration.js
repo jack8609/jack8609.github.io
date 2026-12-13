@@ -43,13 +43,13 @@ export function initializeOcrIntegration() {
     if (panel) panel.remove();
   }
 
-  async function fetchScriptWithProgress(url, label) {
+  async function fetchWithProgress(url, label, type) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`下載失敗：${url}（HTTP ${response.status}）`);
     const total = Number(response.headers.get('content-length')) || 0;
     if (!response.body || !response.body.getReader) {
       updateOcrProgressPanel(label, 0, 0);
-      return response.blob();
+      return new Blob([await response.arrayBuffer()], { type });
     }
     const reader = response.body.getReader();
     const chunks = [];
@@ -61,7 +61,7 @@ export function initializeOcrIntegration() {
       received += value.length;
       updateOcrProgressPanel(label, received, total);
     }
-    return new Blob(chunks, { type: 'application/javascript' });
+    return new Blob(chunks, { type });
   }
 
   function execScriptBlob(blob) {
@@ -82,22 +82,36 @@ export function initializeOcrIntegration() {
   }
 
   function loadPlateOcrLibs() {
-    if (typeof PlateOCR !== 'undefined') return Promise.resolve();
+    if (typeof OnnxPlateReader !== 'undefined' && OnnxPlateReader.isReady()) return Promise.resolve();
     if (state.ocr.libsPromise) return state.ocr.libsPromise;
     state.ocr.libsPromise = (async () => {
       try {
-        for (let index = 0; index < config.ocrScripts.length; index++) {
-          const { url, label } = config.ocrScripts[index];
-          const stageLabel = `正在載入車牌辨識引擎 (${index + 1}/${config.ocrScripts.length})：${label}`;
+        const assetEntries = Object.entries(config.ocrAssets || {});
+        const totalSteps = config.ocrScripts.length + assetEntries.length;
+        let step = 0;
+        const stageLabelOf = (label) => `正在載入車牌辨識引擎 (${++step}/${totalSteps})：${label}`;
+        // 引擎以 const 宣告全域名稱，重複執行會出錯：上次已載入（例如後續下載失敗後重試）就跳過
+        const scriptsLoaded = typeof OnnxPlateReader !== 'undefined';
+        for (const { url, label } of config.ocrScripts) {
+          const stageLabel = stageLabelOf(label);
+          if (scriptsLoaded) continue;
           updateOcrProgressPanel(stageLabel, 0, 0);
-          const blob = await fetchScriptWithProgress(url, stageLabel);
-          await execScriptBlob(blob);
+          await execScriptBlob(await fetchWithProgress(url, stageLabel, 'application/javascript'));
         }
+        // wasm 與模型由這裡下載（顯示進度），再以位元組交給引擎，引擎不會再自行下載
+        const assets = {};
+        for (const [key, { url, label }] of assetEntries) {
+          const stageLabel = stageLabelOf(label);
+          updateOcrProgressPanel(stageLabel, 0, 0);
+          assets[key] = await (await fetchWithProgress(url, stageLabel, 'application/octet-stream')).arrayBuffer();
+        }
+        updateOcrProgressPanel('正在初始化車牌辨識引擎…', 0, 0);
+        await OnnxPlateReader.load({ baseUrl: document.baseURI, ...assets });
         removeOcrProgressPanel();
         toast('車牌辨識引擎已就緒');
       } catch (error) {
         removeOcrProgressPanel();
-        console.error('PlateOCR 引擎載入失敗：', error);
+        console.error('車牌辨識引擎載入失敗：', error);
         toast('車牌辨識引擎載入失敗，請檢查網路連線');
         state.ocr.libsPromise = null;
         throw error;
@@ -122,10 +136,8 @@ export function initializeOcrIntegration() {
     try {
       toast('辨識車牌中...');
       await loadPlateOcrLibs();
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob((value) => value ? resolve(value) : reject(new Error('canvas.toBlob 失敗')), 'image/png');
-      });
-      const result = await PlateOCR.runPipeline(blob);
+      // 直接傳 canvas，不需先轉成 PNG
+      const result = await OnnxPlateReader.runPipeline(canvas);
       const plate1 = document.getElementById('ve-plate1');
       const plate2 = document.getElementById('ve-plate2');
       let filled = false;

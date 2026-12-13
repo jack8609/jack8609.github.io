@@ -4,11 +4,15 @@
 
 > 樣本含車牌與時間地點，屬於敏感資料，一律放在 repo 以外的資料夾。本文件、測試與程式註解中不得出現真實車牌，範例一律使用虛構號碼。
 
+## 現況（2026-12-13）
+
+**辨識引擎已由「OpenCV 四角偵測＋Tesseract」換成 ONNX 模型（fast-plate-ocr `cct-xs-v2`）**，在瀏覽器內以 onnxruntime-web 執行。OpenCV、Tesseract、`plate-ocr.js`、四角偵測器都已移除。比較數據見「ONNX 引擎比較」；「新流程：情境 D」以下各節是舊引擎的歷史紀錄。
+
 ## 工作流程
 
 1. **收集樣本**：主頁網址加 `?collect=1`，用「選取車牌」裁切後確認號碼並存入。樣本寫進使用者選擇的本機資料夾（PNG ＋ `manifest.jsonl`）。同一段影片的下一張會自動帶入上一張的號碼。
 2. **分組**：以「車」為單位分成開發組與保留組（`tools/plate-eval/split-dataset.mjs`）。只在開發組上診斷與調整；保留組只在一輪調整結束後跑一次，用來確認改善不是只對開發組有效。**保留組一旦被拿來檢視失敗樣本或調整參數，就失去保留組的意義，必須換一批新的車。**
-3. **評估**：`dev/plate-eval.html`（手動）或 `tools/plate-eval/run-eval.mjs`（headless 自動化），新舊比較用 `tools/plate-eval/compare.mjs`。
+3. **評估**：`dev/plate-eval.html`（手動）或 `tools/plate-eval/run-eval.mjs`（headless 自動化），新舊比較用 `tools/plate-eval/compare.mjs`。評估頁參數：`?model=xs|s`、`?exclude=IO`、`?format=0`。
 4. **診斷**：`run-eval.mjs --shots <前綴> --only-wrong` 把錯誤樣本的各處理階段（四角偵測、透視校正、二值化、切割、送進 Tesseract 的圖）截圖，逐張分類失敗原因後再決定要改什麼。
 
 ### 自動化評估的環境
@@ -26,7 +30,7 @@ PLAYWRIGHT_DIR=<工具資料夾> node tools/plate-eval/run-eval.mjs --folder <�
 node tools/plate-eval/compare.mjs old.json new.json
 ```
 
-評估頁網址參數：`?charseg=0` 為舊流程；`?conf.<參數>=<JSON 值>` 可覆寫任一 `PlateOCR.CONF`，例如 `?conf.charTargetHeight=32`、`?conf.charOcrMode="line"`。
+`s` 模型只用於比較，不在 repo 內：從 fast-plate-ocr 的 release 下載 `cct_s_v2_global.onnx` 放到 `plate-ocr/models/` 即可用 `?model=s`。
 
 ## 自動抽取樣本（2026-12-13 起）
 
@@ -80,7 +84,7 @@ python -m venv .venv
 - xs 剩下的錯誤多為形近字（M→W、E→F、S→B）與多讀一碼，前處理難以補救。
 - 下載量：onnxruntime-web 的 wasm 14.8MB＋模型 3.3MB；若完全取代，可移除 OpenCV（15MB）與執行時從 CDN 下載的 Tesseract。
 
-## 目前成績（2026-12-11）
+## 舊引擎成績（2026-12-11，已被取代）
 
 整串完全正確的張數，括號內為平均字元正確率。樣本為 13 台車、49 張使用者手動裁切的行車記錄器截圖，另加 10 張早期測試圖。
 
@@ -136,11 +140,11 @@ python -m venv .venv
 - 侵蝕 2～3 次：找到字元列的張數增加，但新增的都是模糊到讀不出來的圖，正確數沒有增加。
 - 投票用的字高組合之間只差 1 張，屬於雜訊，不要再在同一批樣本上細調。
 
-## 已知問題與下一步
+## 已知問題與下一步（舊引擎時期，保留供參考）
 
 1. **字元列中間的字漏抓**（保留組與早期測試圖中反覆出現，例如 3 英字母中間的一碼沒被找到，結果少一碼）。`inferMissingCharacters` 只補兩端。可考慮依字距找出「間距約為兩倍字距」的位置補中間。需要新的保留組驗證。
 2. **模糊與小尺寸**：前處理已救不回來。
 3. **Tesseract 對車牌字型的上限**：切得乾淨的字仍會 9→2、0→3。若要大幅提升，下一步是在評估頁加入「辨識引擎切換」，實測以下兩個可在瀏覽器以 onnxruntime-web 執行的免費方案，與目前流程並排比較：
-   - **fast-plate-ocr**：專門辨識已裁切車牌的 ONNX 模型，全球模型宣稱支援 65 國以上，但未確認是否涵蓋台灣。權重轉載標示 MIT，訓練資料集為 CC-BY-NC-ND（非商業），個人免費工具可用，商用需再確認。需自行以 JS 實作前處理。
+   - **fast-plate-ocr**：專門辨識已裁切車牌的 ONNX 模型。授權（2026-12-13 查證）：程式碼為 MIT；預訓練模型權重在 README、Release 頁與文件網站上都沒有標示授權，也沒有非商業或轉載限制的文字（先前筆記寫的「資料集 CC-BY-NC-ND」查無出處，已更正）。實測結果見「ONNX 引擎比較」。
    - **PaddleOCR PP-OCRv5**：通用場景文字辨識，對照片文字遠強於 Tesseract；Apache 2.0；有官方瀏覽器 SDK `@paddleocr/paddleocr-js` 與社群套件 `ppu-paddle-ocr`。模型較大（數 MB 到十幾 MB）。
    - 不建議雲端車牌辨識 API：需上傳圖片（隱私），且公開的 GitHub Pages 無法安全保存 API 金鑰。

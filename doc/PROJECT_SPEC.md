@@ -15,7 +15,7 @@
 py -m http.server 4173 --bind 127.0.0.1
 ```
 
-- FFmpeg、OpenCV、Tesseract、PlateOCR 都在使用者本機下載或執行；沒有後端服務。
+- FFmpeg、ONNX Runtime 與車牌辨識模型都在使用者本機下載與執行；沒有後端服務，也不從外部 CDN 載入。
 
 ## 不可違反的架構規則
 
@@ -42,9 +42,8 @@ py -m http.server 4173 --bind 127.0.0.1
 
 - `ffmpeg/`
 - `core/`
-- `plate-ocr/plate-ocr.js`
-- `opencv/`
-- `tesseract/`
+- `onnxruntime/`（onnxruntime-web 1.31.1 的 wasm 版，版本見 `onnxruntime/VERSION`）
+- `plate-ocr/models/`（fast-plate-ocr 的預訓練模型，來源與授權見該資料夾的 README）
 - `coi-serviceworker.min.js`
 
 違規項目下拉選單的初始化邏輯已合併進 `violation-editor.js`（見下方模組清單），不再有獨立的 `violation_list.js`/`window.initViolationDropdowns`。資料本身放在兩個位置的 `violation-items.txt`（見「違規項目資料檔」一節），`violation-editor.js` 建立 `#city-select` 與 `#ve-violation` 後會非同步抓取並合併這兩份清單。
@@ -75,12 +74,12 @@ py -m http.server 4173 --bind 127.0.0.1
 | 模組 | 匯出或公開 API | 擁有責任 |
 | --- | --- | --- |
 | `state.js` | `getViolationHelper()` | 建立唯一共享物件、一次性固定 DOM 快取、跨模組 state 初值。 |
-| `constants.js` | `initializeConfig()` | storage key、原始 OCR URL、FFmpeg URL 與可變 `remuxArgs`。 |
+| `constants.js` | `initializeConfig()` | storage key、車牌辨識的 script 與資源 URL（`ocrScripts`、`ocrAssets`）、FFmpeg URL 與可變 `remuxArgs`。 |
 | `utils.js` | `registerUtils()` | 時間格式、URL 釋放、下載、檔名推斷、檔案轉位元組、按鈕與剪輯 UI 重設。 |
 | `logger.js` | `initializeLogger()` | Log 面板、`log`、`errlog`、toast、Log 複製。 |
 | `disclaimer.js` | `initializeDisclaimer()` | 警語捲動解鎖、接受後淡出、30 天保存。 |
 | `theme.js` | `initializeTheme()` | 保存或系統主題判定、切換、`data-theme` 與標籤同步。 |
-| `ocr-integration.js` | `initializeOcrIntegration()`，`services.ocr` | OCR script 串流下載、進度、引擎執行、車牌回填與 busy 保護。 |
+| `ocr-integration.js` | `initializeOcrIntegration()`，`services.ocr` | 辨識引擎 script、wasm 與模型的串流下載與進度、引擎初始化與執行、車牌回填與 busy 保護。 |
 | `violation-editor.js` | `initializeViolationEditor(root)`，`modules.violationEditor` | 違規表單、輸出句、複製、OCR toggle 保存與預熱、違規項目下拉清單（抓取＋合併兩個 `violation-items.txt`）。 |
 | `ffmpeg-service.js` | `initializeFfmpegService()`，`services.ffmpeg` | ESM 入口、SW 等待、FFmpeg 實例、核心載入、log/progress 轉送。 |
 | `timeline.js` | `initializeTimeline()`，`services.timeline` | metadata、播放時間、雙滑桿、預覽跳轉與選取色帶。 |
@@ -147,19 +146,19 @@ utils.fileToUint8Array(fileOrBlob);
 
 ### OCR
 
-- OCR 載入 URL 必須維持 `constants.js` 中的原始相對 URL，且最後一個必須是 `./plate-ocr/plate-ocr.js`。
-- 載入後必須使用裸識別字：
+- 辨識引擎為 `plate-ocr/onnx-plate-reader.js`（一般 script，宣告 `const OnnxPlateReader`），以 onnxruntime-web 執行 fast-plate-ocr 的 `cct-xs-v2` 模型，辨識「已裁切」的車牌。
+- 載入順序（`ocr-integration.js`）：依序執行 `config.ocrScripts`（`ort.wasm.min.js` → `onnx-plate-reader.js`），再以串流下載 `config.ocrAssets`（wasm 與模型，顯示進度），最後 `OnnxPlateReader.load({ baseUrl: document.baseURI, wasmBinary, modelData })`。引擎不會再自行下載這兩個檔案。
+- 載入後必須使用裸識別字，禁止 `window.OnnxPlateReader`（`const` 不會建立 `window` 屬性）：
 
 ```js
-if (typeof PlateOCR !== 'undefined') {
-  await PlateOCR.runPipeline(blob);
+if (typeof OnnxPlateReader !== 'undefined' && OnnxPlateReader.isReady()) {
+  const { left, right } = await OnnxPlateReader.runPipeline(canvas);
 }
 ```
 
-- 禁止使用 `window.PlateOCR`。現有引擎可提供 lexical binding，但不保證建立 `window` 屬性。
-- 辨識路徑：透視校正與對比強化後，先嘗試「情境 D：字元定位切割」（`CONF.charSegEnabled`）：以連通區塊找出高度相近、排成一排的字元，用中間的分隔圓點（或明顯間隙、或 3 英 + 4 數格式）決定分組，只把字元重繪到白底後整行辨識（多種字高逐位投票），再做英數混淆校正。找不到可信的字元列時，退回原本的垂直投影群組切割（情境 C）與整條辨識（情境 A／B）。
-- `selectCharacterRow`、`inferMissingCharacters`、`correctGroupType` 為不依賴 OpenCV 的純函式，契約測試見 `tests/plate-ocr-charseg-contract.test.mjs`。
-- 調整辨識參數前後，必須用批次評估頁面比較準確率（`dev/plate-eval.html?charseg=0` 為舊流程，`?conf.<參數>=<JSON 值>` 可覆寫任一 `CONF` 參數）。評估流程、歷次實驗結果與後續方向見 [PLATE_OCR_NOTES.md](PLATE_OCR_NOTES.md)。
+- 腳本以 `const` 宣告全域名稱，不可重複執行；`ocr-integration.js` 在引擎已存在時跳過腳本，只重試下載與初始化。
+- 辨識流程：RGB 縮放成 128×64（JS 內實作，與 OpenCV INTER_LINEAR 相同公式）→ 推論 → 每個位置取機率最高的字元；得到 7 碼時限定「前 3 碼英文、後 4 碼數字」重新解碼；依英數交界切成左右兩組。純函式（`resizeBilinearRGB`、`decodePlateOutput`、`decodeWithTaiwanFormat`、`splitTaiwanPlate`）的契約測試見 `tests/onnx-plate-reader-contract.test.mjs`。
+- 調整辨識前後，必須用批次評估頁面比較準確率（`dev/plate-eval.html`，參數 `?model=xs|s`、`?exclude=IO`、`?format=0`）。評估流程、歷次實驗結果與後續方向見 [PLATE_OCR_NOTES.md](PLATE_OCR_NOTES.md)。
 
 ### FFmpeg
 
@@ -202,10 +201,10 @@ if (typeof PlateOCR !== 'undefined') {
 
 ### 批次評估頁面（`dev/plate-eval.html`）
 
-- 開發者工具，收集面板有連結。以 `<input webkitdirectory>` 讀取樣本資料夾（唯讀，任何瀏覽器皆可），對每張圖執行 `PlateOCR.runPipeline`，與正確答案比對。
+- 開發者工具，收集面板有連結。以 `<input webkitdirectory>` 讀取樣本資料夾（唯讀，任何瀏覽器皆可），對每張圖執行 `OnnxPlateReader.runPipeline`，與正確答案比對。
 - 正確答案優先取 `manifest.jsonl` 的 `label`，沒有 manifest 時取自檔名（`parseLabelFromFileName`）；只讀資料夾第一層。
-- 辨識引擎以一般 `<script>` 依 `config.ocrScripts` 相同順序載入，使用裸識別字 `PlateOCR`。頁面只量測，不得修改辨識流程或其參數。
-- 準確率計算放在 `dev/plate-eval-metrics.js`（純函式，契約測試 `tests/plate-eval-metrics-contract.test.mjs`）：整串完全正確率、字元正確率（1 − 編輯距離 / 答案長度，不計連字號）、依裁切寬度／辨識路徑／車牌分組、可對齊時的錯字配對。
+- 辨識引擎以一般 `<script>` 依 `config.ocrScripts` 相同順序載入，使用裸識別字 `OnnxPlateReader`；wasm 與模型由 onnxruntime 依 `baseUrl` 自行下載。頁面只量測，不得修改辨識流程本身。
+- 準確率計算放在 `dev/plate-eval-metrics.js`（純函式，契約測試 `tests/plate-eval-metrics-contract.test.mjs`）：整串完全正確率、字元正確率（1 − 編輯距離 / 答案長度，不計連字號）、依裁切寬度／解碼方式／車牌分組、可對齊時的錯字配對。
 - 結果可下載為 JSON；`window.__plateEvalReport` 提供給自動化測試讀取。
 
 ## 驗證
@@ -263,8 +262,7 @@ modules/app/violation-items.txt
                            Baseline violation dropdown list (bundled with code)
 violation-items.txt        Project-root violation dropdown list (beside index.html)
 ffmpeg/, core/             FFmpeg wrapper and WebAssembly runtime
-plate-ocr/, opencv/, tesseract/
-                           OCR engine assets
+plate-ocr/, onnxruntime/   Plate recognition engine, ONNX model and runtime
 dev/                       Developer tools (plate OCR batch evaluation page)
 tests/                     Per-module Node contract tests
 tools/                     PowerShell syntax and aggregate validators

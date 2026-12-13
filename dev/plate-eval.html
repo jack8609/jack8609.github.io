@@ -45,15 +45,6 @@
     .filters label { margin-right: 12px; }
   </style>
   <!-- 辨識引擎：與主頁相同的檔案與載入順序（見 modules/app/constants.js 的 ocrScripts） -->
-  <script src="../tesseract/tesseract.min.js"></script>
-  <script src="../opencv/opencv.min.js"></script>
-  <script src="../plate-ocr/plate-corner-detector/utils.js"></script>
-  <script src="../plate-ocr/plate-corner-detector/detectors/classic-pipeline.js"></script>
-  <script src="../plate-ocr/plate-corner-detector/detectors/contour-fallback.js"></script>
-  <script src="../plate-ocr/plate-corner-detector/detectors/edge-scan.js"></script>
-  <script src="../plate-ocr/plate-corner-detector/core.js"></script>
-  <script src="../plate-ocr/plate-ocr.js"></script>
-  <!-- ?engine=onnx 時使用的 ONNX 辨識引擎 -->
   <script src="../onnxruntime/ort.wasm.min.js"></script>
   <script src="../plate-ocr/onnx-plate-reader.js"></script>
 </head>
@@ -61,7 +52,7 @@
 <main>
   <header>
     <h1>車牌辨識批次評估</h1>
-    <p class="muted">選擇樣本資料夾，對每張圖執行目前的 PlateOCR 流程，並與正確答案比對。正確答案取自
+    <p class="muted">選擇樣本資料夾，對每張圖執行目前的車牌辨識引擎，並與正確答案比對。正確答案取自
       <code>manifest.jsonl</code> 的 <code>label</code>，沒有 manifest 時取自檔名（例如 <code>ABC-1234_….png</code>、<code>123-abc.png</code>）。
       所有處理都在本機瀏覽器內完成，不會上傳任何檔案。</p>
   </header>
@@ -86,7 +77,7 @@
   <section id="breakdown" hidden>
     <div class="tables">
       <div><h2>依裁切寬度</h2><table id="by-width"></table></div>
-      <div><h2>依辨識路徑</h2><table id="by-mode"></table></div>
+      <div><h2>依解碼方式</h2><table id="by-mode"></table></div>
       <div><h2>最常見的錯字</h2><table id="confusions"></table></div>
       <div><h2>依車牌</h2><table id="by-label"></table></div>
     </div>
@@ -103,7 +94,7 @@
     <table id="results">
       <thead><tr>
         <th>#</th><th>裁切圖</th><th>正確</th><th>辨識</th><th class="num">字元正確率</th>
-        <th class="num">寬×高</th><th>路徑</th><th title="偵測器「回報成功」不代表框選正確，請展開流程圖確認">四角偵測</th><th class="num">耗時</th><th>檔名</th>
+        <th class="num">寬×高</th><th>解碼</th><th class="num" title="各字元信心中的最低者">最低信心</th><th class="num">耗時</th><th>檔名</th>
       </tr></thead>
       <tbody></tbody>
     </table>

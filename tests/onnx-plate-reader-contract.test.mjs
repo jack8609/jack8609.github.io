@@ -8,8 +8,9 @@ const reader = new Function(`${source}\nreturn OnnxPlateReader;`)();
 const { CONFIG, resizeBilinearRGB, decodePlateOutput, decodeWithTaiwanFormat, splitTaiwanPlate } = reader;
 
 assert.deepEqual(Object.keys(reader).sort(),
-  ['CONFIG', 'MODEL_FILES', 'decodePlateOutput', 'decodeWithTaiwanFormat', 'load', 'resizeBilinearRGB', 'runPipeline', 'splitTaiwanPlate']);
+  ['CONFIG', 'MODEL_FILES', 'decodePlateOutput', 'decodeWithTaiwanFormat', 'isReady', 'load', 'resizeBilinearRGB', 'runPipeline', 'splitTaiwanPlate']);
 assert.doesNotMatch(source, /window\.ort|window\.OnnxPlateReader/);
+assert.equal(reader.isReady(), false);
 
 // ---- splitTaiwanPlate ----------------------------------------------------------
 const split = (text) => { const { left, right } = splitTaiwanPlate(text); return `${left}-${right}`; };
