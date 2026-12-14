@@ -151,6 +151,18 @@ export function initializeViolationEditor(root) {
             自動辨識車牌
           </label>
         </div>
+        <div class="group">
+          <label for="ve-vehicle-type">車種：</label>
+          <!-- 擴充功能會讀這一格，再換成各縣市表單的車種選項（新北、桃園、高雄必填）。
+               選項文字是兩邊的約定，改字要同步改擴充功能 profile 的 valueMap。 -->
+          <select id="ve-vehicle-type" aria-label="選擇車種">
+            <option value="">請選擇</option>
+            <option value="汽車">汽車</option>
+            <option value="大型重型機車">大型重型機車</option>
+            <option value="普通重型機車">普通重型機車</option>
+            <option value="輕型機車">輕型機車</option>
+          </select>
+        </div>
 
         <div class="group full">
           <label for="ve-violation">違規項目：</label>
